@@ -1,20 +1,14 @@
 import json
-import os
 from pathlib import Path
 
 if __package__:
-    from .quota_common import is_number
+    from .quota_common import is_number, quota_cache_dir
 else:
-    from quota_common import is_number
+    from quota_common import is_number, quota_cache_dir
 
 
 def claude_cache_path():
-    override = os.environ.get("TMUX_MODEL_USAGE_CACHE_DIR")
-    if override:
-        return Path(override) / "claude.json"
-    xdg_cache = os.environ.get("XDG_CACHE_HOME")
-    cache_home = Path(xdg_cache) if xdg_cache else Path.home() / ".cache"
-    return cache_home / "tmux-model-usage" / "claude.json"
+    return quota_cache_dir() / "claude.json"
 
 
 def parse_claude_quota(data):

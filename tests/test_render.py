@@ -31,6 +31,17 @@ class RenderTests(unittest.TestCase):
     def test_expired_data(self):
         self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░░░ 0%")
 
+    def test_agy_line(self):
+        for quota, expected in (
+            ((25, 4320), "agy    ███░░░░░░░ 25% 1h12m"),
+            ((0, None), "agy    ░░░░░░░░░░ 0%"),
+            (None, "agy    --"),
+        ):
+            with self.subTest(quota=quota):
+                row = render.render_frame({"agy": quota}).splitlines()[3]
+                self.assertEqual(len(row), 30)
+                self.assertEqual(row[1:-1].rstrip(), expected)
+
     def test_size_fits_widest_line_without_reading_sessions(self):
         with patch("sys.argv", ["render.py", "--size"]), redirect_stdout(io.StringIO()) as out:
             with patch.object(render, "read_codex_primary", side_effect=AssertionError("read sessions")), \

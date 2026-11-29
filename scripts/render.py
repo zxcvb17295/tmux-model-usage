@@ -8,9 +8,11 @@ import time
 sys.dont_write_bytecode = True
 
 if __package__:
+    from .agy_usage import maybe_refresh_agy, read_agy_primary
     from .claude_usage import read_claude_primary
     from .codex_usage import read_codex_primary
 else:
+    from agy_usage import maybe_refresh_agy, read_agy_primary
     from claude_usage import read_claude_primary
     from codex_usage import read_codex_primary
 
@@ -74,9 +76,11 @@ def main():
     files_without_primary = set()
     while True:
         now = int(time.time())
+        maybe_refresh_agy(now)
         usage = {
             "claude": read_claude_primary(now),
             "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
+            "agy": read_agy_primary(now),
         }
         sys.stdout.write(render_frame(usage))
         sys.stdout.flush()
