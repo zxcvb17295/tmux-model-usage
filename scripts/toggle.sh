@@ -13,7 +13,7 @@ command="bash $quoted_script #{q:session_id} --toggle #{q:client_name}"
 
 if [ "${1:-}" = --bind ]; then
   key="$(tmux show-option -gqv @model_usage_key)"
-  tmux bind-key -- "${key:-U}" run-shell -b "$command"
+  tmux bind-key -- "${key:-N}" run-shell -b "$command"
   exit
 fi
 
