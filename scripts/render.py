@@ -8,8 +8,10 @@ import time
 sys.dont_write_bytecode = True
 
 if __package__:
+    from .claude_usage import read_claude_primary
     from .codex_usage import read_codex_primary
 else:
+    from claude_usage import read_claude_primary
     from codex_usage import read_codex_primary
 
 
@@ -47,11 +49,11 @@ def format_line(name, percent, seconds, name_width):
 CONTENT_WIDTH = len(format_line(max(NAMES, key=len), 100, 4 * 3600 + 59 * 60, NAME_WIDTH))
 
 
-def render_frame(codex_usage):
+def render_frame(usage):
     border = "─" * CONTENT_WIDTH
     rows = []
     for name in NAMES:
-        percent, seconds = codex_usage if name == "codex" and codex_usage is not None else (None, None)
+        percent, seconds = usage.get(name) or (None, None)
         line = format_line(name, percent, seconds, NAME_WIDTH)
         rows.append(f"│{line:<{CONTENT_WIDTH}.{CONTENT_WIDTH}}│")
     return "\x1b[2J\x1b[H" + "\n".join([f"╭{border}╮", *rows, f"╰{border}╯"])
@@ -71,7 +73,11 @@ def main():
 
     files_without_primary = set()
     while True:
-        usage = read_codex_primary(None, int(time.time()), files_without_primary=files_without_primary)
+        now = int(time.time())
+        usage = {
+            "claude": read_claude_primary(now),
+            "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
+        }
         sys.stdout.write(render_frame(usage))
         sys.stdout.flush()
         time.sleep(args.refresh)

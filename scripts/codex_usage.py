@@ -1,9 +1,13 @@
 import json
-import math
 import os
 import stat
 from itertools import islice
 from pathlib import Path
+
+if __package__:
+    from .quota_common import is_number
+else:
+    from quota_common import is_number
 
 
 BLOCK_SIZE = 64 * 1024
@@ -59,10 +63,6 @@ def _reverse_lines(stream):
         yield b"".join(reversed(fragments))
 
 
-def _is_number(value):
-    return type(value) is int or (type(value) is float and math.isfinite(value))
-
-
 def _parse_primary(line):
     if b'"rate_limits"' not in line:
         return None
@@ -83,7 +83,7 @@ def _parse_primary(line):
         return None
     used_percent = primary.get("used_percent")
     resets_at = primary.get("resets_at")
-    if _is_number(used_percent) and _is_number(resets_at):
+    if is_number(used_percent) and is_number(resets_at):
         return used_percent, resets_at, primary["window_minutes"]
     return None
 
