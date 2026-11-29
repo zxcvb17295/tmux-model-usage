@@ -88,7 +88,7 @@ open_window() {
 
   pane="$(tmux new-pane -dA -B none -x "$width" -y "$height" \
     -X "$((window_width - width))" -Y 0 -t "$target" -P -F '#{pane_id}' \
-    -e PYTHONIOENCODING=utf-8 python3 "$CURRENT_DIR/render.py" --demo --refresh "$refresh")" || return 1
+    -e PYTHONIOENCODING=utf-8 python3 "$CURRENT_DIR/render.py" --refresh "$refresh")" || return 1
   if ! tmux select-pane -d -t "$pane" ';' \
     set-hook -p -t "$pane" window-pane-changed "last-pane -Z -t '$pane'" ';' \
     set-option -p -t "$pane" @model_usage_owner "$session" ';' \
@@ -116,7 +116,7 @@ elif [ "$on" = 1 ]; then
   exit
 fi
 
-size="$(python3 "$CURRENT_DIR/render.py" --demo --size)"
+size="$(python3 "$CURRENT_DIR/render.py" --size)"
 read -r width height <<< "$size"
 
 # A work pane may disappear in the same sample that first sees its dashboard.

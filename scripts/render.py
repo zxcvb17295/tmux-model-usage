@@ -4,13 +4,18 @@ import math
 import sys
 import time
 
+# Keep the plugin directory free of bytecode when tmux launches this script.
+sys.dont_write_bytecode = True
 
-DEMO = (
-    ("claude", 68, 72 * 60),
-    ("codex", 18, 220 * 60),
-    ("agy", None, None),
-)
+if __package__:
+    from .codex_usage import read_codex_primary
+else:
+    from codex_usage import read_codex_primary
+
+
+NAMES = ("claude", "codex", "agy")
 BAR_WIDTH = 8
+NAME_WIDTH = max(map(len, NAMES))
 
 
 def progress_bar(percent):
@@ -19,7 +24,7 @@ def progress_bar(percent):
 
 
 def format_time(seconds):
-    hours, minutes = divmod(max(0, seconds) // 60, 60)
+    hours, minutes = divmod(max(0, int(seconds)) // 60, 60)
     if hours >= 24:
         days, hours = divmod(hours, 24)
         return f"{days}d{hours}h"
@@ -30,33 +35,43 @@ def format_time(seconds):
 
 def format_line(name, percent, seconds, name_width):
     label = f"{name:<{name_width}}"
-    if percent is None or seconds is None:
+    if percent is None:
         return f"{label} --"
-    rounded_percent = math.floor(percent + 0.5)
-    return f"{label} {progress_bar(percent)} {rounded_percent}% {format_time(seconds)}"
+    rounded_percent = percent if isinstance(percent, int) else math.floor(percent + 0.5)
+    line = f"{label} {progress_bar(percent)} {rounded_percent}%"
+    if seconds is not None:
+        line += f" {format_time(seconds)}"
+    return line
+
+
+CONTENT_WIDTH = len(format_line(max(NAMES, key=len), 100, 4 * 3600 + 59 * 60, NAME_WIDTH))
+
+
+def render_frame(codex_usage):
+    border = "─" * CONTENT_WIDTH
+    rows = []
+    for name in NAMES:
+        percent, seconds = codex_usage if name == "codex" and codex_usage is not None else (None, None)
+        line = format_line(name, percent, seconds, NAME_WIDTH)
+        rows.append(f"│{line:<{CONTENT_WIDTH}.{CONTENT_WIDTH}}│")
+    return "\x1b[2J\x1b[H" + "\n".join([f"╭{border}╮", *rows, f"╰{border}╯"])
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--demo", action="store_true", required=True)
     parser.add_argument("--size", action="store_true")
     parser.add_argument("--refresh", type=int, default=15)
     args = parser.parse_args()
     if args.refresh <= 0:
         parser.error("--refresh must be positive")
 
-    name_width = max(len(name) for name, _, _ in DEMO)
-    lines = [format_line(name, percent, seconds, name_width) for name, percent, seconds in DEMO]
-    width = max(map(len, lines))
-    border = "─" * width
-    box = [f"╭{border}╮", *(f"│{line:<{width}}│" for line in lines), f"╰{border}╯"]
     if args.size:
-        print(width + 2, len(box))
+        print(CONTENT_WIDTH + 2, len(NAMES) + 2)
         return
 
-    frame = "\x1b[2J\x1b[H" + "\n".join(box)
     while True:
-        sys.stdout.write(frame)
+        usage = read_codex_primary(None, int(time.time()))
+        sys.stdout.write(render_frame(usage))
         sys.stdout.flush()
         time.sleep(args.refresh)
 

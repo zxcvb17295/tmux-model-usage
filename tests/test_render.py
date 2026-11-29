@@ -1,5 +1,9 @@
+import io
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
+from scripts import render
 from scripts.render import format_line, format_time, progress_bar
 
 
@@ -14,13 +18,29 @@ class RenderTests(unittest.TestCase):
             with self.subTest(seconds=seconds):
                 self.assertEqual(format_time(seconds), expected)
 
-    def test_names_and_demo_bars(self):
-        self.assertEqual(format_line("claude", 68, 4320, 6), "claude ▓▓▓▓▓▓░░ 68% 1h12m")
+    def test_codex_line(self):
         self.assertEqual(format_line("codex", 18, 13200, 6), "codex  ▓▓░░░░░░ 18% 3h40m")
 
     def test_rounds_percentage_half_up(self):
         self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ▓▓░░░░░░ 19% 3h40m")
 
     def test_missing_data(self):
-        self.assertEqual(format_line("agy", None, None, 6), "agy    --")
-        self.assertEqual(format_line("agy", 18, None, 6), "agy    --")
+        rows = render.render_frame(None).splitlines()[1:-1]
+        self.assertEqual([row[1:-1].rstrip() for row in rows], ["claude --", "codex  --", "agy    --"])
+
+    def test_expired_data(self):
+        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░ 0%")
+
+    def test_size_fits_widest_line_without_reading_sessions(self):
+        with patch("sys.argv", ["render.py", "--size"]), redirect_stdout(io.StringIO()) as out:
+            with patch.object(render, "read_codex_primary", side_effect=AssertionError("read sessions")):
+                render.main()
+        width, height = map(int, out.getvalue().split())
+        rows = render.render_frame((100, 17940)).split("\x1b[H", 1)[1].splitlines()
+        self.assertEqual((width, height), (28, 5))
+        self.assertTrue(all(len(row) == width for row in rows))
+        self.assertEqual(rows[2], "│codex  ▓▓▓▓▓▓▓▓ 100% 4h59m│")
+
+    def test_long_lines_are_truncated_to_box_width(self):
+        row = render.render_frame((12500, 17940)).splitlines()[2]
+        self.assertEqual(row, "│codex  ▓▓▓▓▓▓▓▓ 12500% 4h5│")
