@@ -14,13 +14,13 @@ else:
 
 
 NAMES = ("claude", "codex", "agy")
-BAR_WIDTH = 8
+BAR_WIDTH = 10
 NAME_WIDTH = max(map(len, NAMES))
 
 
 def progress_bar(percent):
     filled = math.ceil(min(100, max(0, percent)) * BAR_WIDTH / 100)
-    return "▓" * filled + "░" * (BAR_WIDTH - filled)
+    return "█" * filled + "░" * (BAR_WIDTH - filled)
 
 
 def format_time(seconds):

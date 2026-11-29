@@ -9,9 +9,9 @@ from scripts.render import format_line, format_time, progress_bar
 
 class RenderTests(unittest.TestCase):
     def test_bar_endpoints_and_overflow(self):
-        for percent, expected in ((0, 0), (50, 4), (100, 8), (125, 8)):
+        for percent, expected in ((0, 0), (24, 3), (50, 5), (100, 10), (125, 10)):
             with self.subTest(percent=percent):
-                self.assertEqual(progress_bar(percent), "▓" * expected + "░" * (8 - expected))
+                self.assertEqual(progress_bar(percent), "█" * expected + "░" * (10 - expected))
 
     def test_time_formats(self):
         for seconds, expected in ((4320, "1h12m"), (2700, "45m"), (187200, "2d4h")):
@@ -19,28 +19,28 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(format_time(seconds), expected)
 
     def test_codex_line(self):
-        self.assertEqual(format_line("codex", 18, 13200, 6), "codex  ▓▓░░░░░░ 18% 3h40m")
+        self.assertEqual(format_line("codex", 24, 12420, 6), "codex  ███░░░░░░░ 24% 3h27m")
 
     def test_rounds_percentage_half_up(self):
-        self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ▓▓░░░░░░ 19% 3h40m")
+        self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ██░░░░░░░░ 19% 3h40m")
 
     def test_missing_data(self):
         rows = render.render_frame(None).splitlines()[1:-1]
         self.assertEqual([row[1:-1].rstrip() for row in rows], ["claude --", "codex  --", "agy    --"])
 
     def test_expired_data(self):
-        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░ 0%")
+        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░░░ 0%")
 
     def test_size_fits_widest_line_without_reading_sessions(self):
         with patch("sys.argv", ["render.py", "--size"]), redirect_stdout(io.StringIO()) as out:
             with patch.object(render, "read_codex_primary", side_effect=AssertionError("read sessions")):
                 render.main()
-        width, height = map(int, out.getvalue().split())
+        self.assertEqual(out.getvalue(), "30 5\n")
         rows = render.render_frame((100, 17940)).split("\x1b[H", 1)[1].splitlines()
-        self.assertEqual((width, height), (28, 5))
-        self.assertTrue(all(len(row) == width for row in rows))
-        self.assertEqual(rows[2], "│codex  ▓▓▓▓▓▓▓▓ 100% 4h59m│")
+        self.assertEqual(len(rows), 5)
+        self.assertTrue(all(len(row) == 30 for row in rows))
+        self.assertEqual(rows[2], "│codex  ██████████ 100% 4h59m│")
 
     def test_long_lines_are_truncated_to_box_width(self):
         row = render.render_frame((12500, 17940)).splitlines()[2]
-        self.assertEqual(row, "│codex  ▓▓▓▓▓▓▓▓ 12500% 4h5│")
+        self.assertEqual(row, "│codex  ██████████ 12500% 4h5│")
