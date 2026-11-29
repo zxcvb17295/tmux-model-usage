@@ -1,0 +1,127 @@
+# tmux-model-usage
+
+tmux-model-usage shows the five-hour subscription usage for Claude Code, Codex, and Antigravity in a floating pane at the top right of each eligible tmux window.
+
+```text
+╭────────────────────────────╮
+│claude ███████░░░ 68% 1h12m │
+│codex  ██░░░░░░░░ 18% 3h40m │
+│agy    ████░░░░░░ 40% 2h05m │
+╰────────────────────────────╯
+```
+<!-- screenshot: docs/screenshot.png -->
+
+## Requirements
+
+- tmux 3.8 or later with floating-pane support (`new-pane`), Python 3 (`python3`), and Bash.
+- Claude Code with a subscription that supplies five-hour quota data in the status line, such as Pro or Max.
+- Codex CLI used at least once so it can write a session log with quota data.
+- Antigravity CLI (`agy`) signed in with a Google account. With `GEMINI_API_KEY` authentication, the `agy` row shows `--` when no account quota is cached.
+
+## Install
+
+### TPM
+
+Add this line to your tmux configuration before the TPM initialization line.
+
+```tmux
+set -g @plugin 'zxcvb17295/tmux-model-usage'
+```
+
+Reload the configuration and press `prefix + I` (uppercase I) to install.
+
+### Manual
+
+```sh
+git clone https://github.com/zxcvb17295/tmux-model-usage.git
+```
+
+Add the following to your tmux configuration and reload it. Replace the example path with the location of your clone.
+
+```tmux
+run-shell "/path/to/tmux-model-usage/model-usage.tmux"
+```
+
+## Usage
+
+Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the 30-column, 5-row pane are skipped.
+
+## Data sources
+
+### Claude Code
+
+The included `scripts/claude_statusline.py` reads `rate_limits.five_hour` from Claude Code's status-line input and saves the used percentage and reset time to `claude.json` in the cache directory. The cache updates whenever Claude Code runs the command with valid quota data. The pane reads it on each redraw.
+
+Set `statusLine.command` in `~/.claude/settings.json`. Merge the `statusLine` entry into your existing settings and replace the example plugin path with yours.
+
+If you have no status-line command, use the adapter on its own.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python3 \"/path/to/tmux-model-usage/scripts/claude_statusline.py\""
+  }
+}
+```
+
+If you already run a status-line program, prepend the adapter to that invocation. The adapter passes the original input to the program. This example uses `~/.claude/statusline.sh` as the existing program.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python3 \"/path/to/tmux-model-usage/scripts/claude_statusline.py\" bash ~/.claude/statusline.sh"
+  }
+}
+```
+
+### Codex CLI
+
+The pane reads local JSONL logs from `~/.codex/sessions` or `$CODEX_HOME/sessions` on each redraw. It checks the latest three date directories for a `rate_limits.primary` entry with a 300-minute window. Codex CLI updates the source data as it writes session logs.
+
+### Antigravity CLI
+
+While a pane is open, the plugin runs `agy -p /quota --output-format json` in the background at most once every 60 seconds. It reads the `gemini-5h` quota under Gemini Models, converts remaining capacity to used percentage, and shares the result through `agy.json` in the cache directory. The pane reads that cache on each redraw.
+
+### Cache directory
+
+The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_USAGE_CACHE_DIR` to override it. Use the same cache directory in the Claude Code and tmux environments so they can share `claude.json`.
+
+## Display
+
+- The percentage is the share **used**. Codex CLI's `/status` reports the share remaining.
+- The last column shows the time until the quota resets.
+- An expired reset time displays `0%` with no countdown. The unused Antigravity quota (100% remaining) also displays `0%` with no countdown. Claude Code and Codex entries with a future reset time keep their countdown even at `0%`.
+- A provider with no usable data displays `--`.
+
+## Options
+
+| tmux option | Default | Description |
+| --- | --- | --- |
+| `@model_usage_key` | `N` | Key pressed after the tmux prefix. Set it globally before loading the plugin. |
+| `@model_usage_refresh` | `15` | Seconds between redraws. Set a positive integer before opening the dashboard. |
+
+### Environment variables
+
+The tmux server starts the dashboard panes. Export the variables below before starting the server, or set them on a running server with `tmux set-environment -g VARIABLE VALUE` and reopen the dashboard. A session-level value takes precedence over the global value. If you set `TMUX_MODEL_USAGE_CACHE_DIR`, also export it with the same value in the environment that starts Claude Code.
+
+| Variable | Default when unset | Description |
+| --- | --- | --- |
+| `TMUX_MODEL_USAGE_CACHE_DIR` | Cache directory described above | Overrides the Claude and Antigravity cache directory. |
+| `TMUX_MODEL_USAGE_AGY_BIN` | `agy` on `PATH`, then `~/.local/bin/agy` | Sets the path to the Antigravity CLI executable. |
+| `CODEX_HOME` | `~/.codex` | Codex home directory. The plugin reads its `sessions` subdirectory. |
+
+## Privacy
+
+The plugin reads no login credentials or Keychain entries. It reads Claude's status-line JSON from standard input, Codex's local session JSONL files, and quota JSON returned by the Antigravity CLI. It reads back the cached quotas from `claude.json` and `agy.json`. The plugin writes only in the cache directory, where it keeps those two files, temporary files for atomic updates, and `agy.attempt` and `agy.lock` for coordinating queries. The only network query the plugin initiates is through Antigravity CLI's `/quota` command.
+
+## Troubleshooting
+
+- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses.
+- If the `codex` row shows `--`, use Codex CLI and check that tmux can read session logs from `~/.codex/sessions` or `$CODEX_HOME/sessions`. The logs need a primary quota entry with a five-hour window.
+- If the `agy` row shows `--`, check that `agy` is available to tmux, or set `TMUX_MODEL_USAGE_AGY_BIN` to its executable path. Sign in with a Google account and verify that `agy -p /quota --output-format json` returns a `gemini-5h` bucket under Gemini Models. Allow time for the query and the next redraw.
+
+## License
+
+[MIT](LICENSE)
