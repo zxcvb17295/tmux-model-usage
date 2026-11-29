@@ -9,7 +9,7 @@ tmux-model-usage shows the five-hour subscription usage for Claude Code, Codex, 
 │agy    ████░░░░░░ 40% 2h05m │
 ╰────────────────────────────╯
 ```
-<!-- screenshot: docs/screenshot.png -->
+![tmux-model-usage dashboard in the top-right corner of a tmux window](docs/screenshot.png)
 
 ## Requirements
 
