@@ -33,8 +33,8 @@ def _session_files(sessions_dir):
             except OSError:
                 continue
             if stat.S_ISREG(metadata.st_mode):
-                files.append((metadata.st_mtime_ns, path))
-    return sorted(files, reverse=True)
+                files.append((path, metadata.st_mtime_ns, metadata.st_size))
+    return sorted(files, key=lambda entry: (entry[1], entry[0]), reverse=True)
 
 
 def _reverse_lines(stream):
@@ -64,6 +64,8 @@ def _is_number(value):
 
 
 def _parse_primary(line):
+    if b'"rate_limits"' not in line:
+        return None
     try:
         event = json.loads(line)
     except (ValueError, RecursionError):
@@ -86,18 +88,26 @@ def _parse_primary(line):
     return None
 
 
-def read_latest_primary(sessions_dir=None):
-    """Return the three validated quota fields from the newest eligible record."""
+def read_latest_primary(sessions_dir=None, *, files_without_primary=None):
+    """Return the newest quota fields and optionally remember fully scanned misses."""
     try:
         if sessions_dir is None:
             codex_home = os.environ.get("CODEX_HOME")
-            home = Path(codex_home) if codex_home is not None else Path.home() / ".codex"
+            home = Path(codex_home) if codex_home else Path.home() / ".codex"
             sessions_dir = home / "sessions"
         files = _session_files(Path(sessions_dir))
     except (OSError, RuntimeError):
+        if files_without_primary is not None:
+            files_without_primary.clear()
         return None
 
-    for _, path in files:
+    if files_without_primary is not None:
+        files_without_primary.intersection_update(files)
+
+    for file_key in files:
+        if files_without_primary is not None and file_key in files_without_primary:
+            continue
+        path, _, _ = file_key
         try:
             with path.open("rb") as stream:
                 for line in _reverse_lines(stream):
@@ -106,11 +116,13 @@ def read_latest_primary(sessions_dir=None):
                         return primary
         except OSError:
             continue
+        if files_without_primary is not None:
+            files_without_primary.add(file_key)
     return None
 
 
-def read_codex_primary(sessions_dir, now):
-    primary = read_latest_primary(sessions_dir)
+def read_codex_primary(sessions_dir, now, *, files_without_primary=None):
+    primary = read_latest_primary(sessions_dir, files_without_primary=files_without_primary)
     if primary is None:
         return None
     used_percent, resets_at, _ = primary

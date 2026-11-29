@@ -69,8 +69,9 @@ def main():
         print(CONTENT_WIDTH + 2, len(NAMES) + 2)
         return
 
+    files_without_primary = set()
     while True:
-        usage = read_codex_primary(None, int(time.time()))
+        usage = read_codex_primary(None, int(time.time()), files_without_primary=files_without_primary)
         sys.stdout.write(render_frame(usage))
         sys.stdout.flush()
         time.sleep(args.refresh)

@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts.codex_usage import BLOCK_SIZE, read_codex_primary
 
@@ -56,6 +56,54 @@ class CodexUsageTests(unittest.TestCase):
         self.write_log(event(42), event(25), "")
         self.assertEqual(read_codex_primary(self.sessions, NOW), (25, 13200))
 
+    def test_skips_json_parsing_for_lines_without_rate_limits(self):
+        self.write_log(event(25), {"payload": "x" * BLOCK_SIZE}, "{truncated", "")
+        with patch("scripts.codex_usage.json.loads", wraps=json.loads) as loads:
+            self.assertEqual(read_codex_primary(self.sessions, NOW), (25, 13200))
+        loads.assert_called_once_with(json.dumps(event(25)).encode())
+
+    def test_skips_unchanged_misses_and_rereads_valid_file(self):
+        valid = self.write_log(event(42))
+        missed = self.write_log("{}", name="rollout-2.jsonl", mtime=NOW + 1)
+        state = set()
+        with patch.object(Path, "open", autospec=True, side_effect=Path.open) as open_path:
+            self.assertEqual(read_codex_primary(self.sessions, NOW, files_without_primary=state), (42, 13200))
+            self.assertEqual(open_path.call_args_list, [call(missed, "rb"), call(valid, "rb")])
+            open_path.reset_mock()
+            self.assertEqual(read_codex_primary(self.sessions, NOW + 13200, files_without_primary=state), (0, None))
+            open_path.assert_called_once_with(valid, "rb")
+
+    def test_rereads_miss_when_mtime_or_size_changes(self):
+        valid_record = json.dumps(event(42))
+        for changed_field in ("mtime", "size"):
+            with self.subTest(changed_field=changed_field):
+                state = set()
+                original = "x" * len(valid_record) if changed_field == "mtime" else "{}"
+                path = self.write_log(original)
+                self.assertIsNone(read_codex_primary(self.sessions, NOW, files_without_primary=state))
+
+                if changed_field == "mtime":
+                    self.write_log(valid_record, mtime=NOW + 1)
+                else:
+                    with path.open("a") as stream:
+                        stream.write("\n" + valid_record)
+                    os.utime(path, (NOW, NOW))
+
+                self.assertEqual(read_codex_primary(self.sessions, NOW, files_without_primary=state), (42, 13200))
+                self.assertEqual(state, set())
+
+    def test_discards_miss_outside_latest_three_dates(self):
+        old = self.write_log("{}", day="2026/11/26")
+        state = set()
+        self.assertIsNone(read_codex_primary(self.sessions, NOW, files_without_primary=state))
+        metadata = old.stat()
+        self.assertEqual(state, {(old, metadata.st_mtime_ns, metadata.st_size)})
+
+        for day in ("2026/11/29", "2026/11/28", "2026/11/27"):
+            (self.sessions / day).mkdir(parents=True)
+        self.assertIsNone(read_codex_primary(self.sessions, NOW, files_without_primary=state))
+        self.assertEqual(state, set())
+
     def test_invalid_records_are_skipped(self):
         null = event()
         null["payload"]["rate_limits"]["primary"] = None
@@ -87,6 +135,12 @@ class CodexUsageTests(unittest.TestCase):
         self.sessions = self.home / ".codex" / "sessions"
         self.write_log(event(66))
         with patch.dict(os.environ, clear=True), patch.object(Path, "home", return_value=self.home):
+            self.assertEqual(read_codex_primary(None, NOW), (66, 13200))
+
+    def test_empty_codex_home_defaults_to_dot_codex_in_home(self):
+        self.sessions = self.home / ".codex" / "sessions"
+        self.write_log(event(66))
+        with patch.dict(os.environ, {"CODEX_HOME": ""}), patch.object(Path, "home", return_value=self.home):
             self.assertEqual(read_codex_primary(None, NOW), (66, 13200))
 
     def test_stops_after_first_tail_block_when_it_contains_a_match(self):
