@@ -19,22 +19,22 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(format_time(seconds), expected)
 
     def test_codex_line(self):
-        self.assertEqual(format_line("codex", 24, 12420, 6), "codex  ███░░░░░░░ 24% 3h27m")
+        self.assertEqual(format_line("codex", 24, 12420, 6), "codex  ███░░░░░░░  24% 3h27m")
 
     def test_rounds_percentage_half_up(self):
-        self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ██░░░░░░░░ 19% 3h40m")
+        self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ██░░░░░░░░  19% 3h40m")
 
     def test_missing_data(self):
         rows = render.render_frame({}).splitlines()[1:-1]
         self.assertEqual([row[1:-1].rstrip() for row in rows], ["claude --", "codex  --", "agy    --"])
 
     def test_expired_data(self):
-        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░░░ 0%")
+        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░░░   0%")
 
     def test_agy_line(self):
         for quota, expected in (
-            ((25, 4320), "agy    ███░░░░░░░ 25% 1h12m"),
-            ((0, None), "agy    ░░░░░░░░░░ 0%"),
+            ((25, 4320), "agy    ███░░░░░░░  25% 1h12m"),
+            ((0, None), "agy    ░░░░░░░░░░   0%"),
             (None, "agy    --"),
         ):
             with self.subTest(quota=quota):
@@ -57,11 +57,25 @@ class RenderTests(unittest.TestCase):
         row = render.render_frame({"codex": (12500, 17940)}).splitlines()[2]
         self.assertEqual(row, "│codex  ██████████ 12500% 4h5│")
 
+    def test_color_keeps_visible_text_and_width(self):
+        import re
+        for usage in ({}, {"claude": (23.5, 4320), "codex": (70, 13200), "agy": (90, None)},
+                      {"codex": (12500, 17940)}):
+            with self.subTest(usage=usage):
+                plain = render.render_frame(usage)
+                colored = render.render_frame(usage, color=True)
+                self.assertNotEqual(plain, colored)
+                self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", colored), plain)
+
+    def test_bar_color_follows_usage_level(self):
+        self.assertEqual([render.level_color(p) for p in (0, 59, 60, 84, 85, 100)],
+                         ["32", "32", "33", "33", "31", "31"])
+
     def test_each_provider_displays_its_own_quota(self):
         for claude, codex, expected in (
-            ((23.5, 4320), (18, 13200), ("claude ███░░░░░░░ 24% 1h12m", "codex  ██░░░░░░░░ 18% 3h40m")),
-            ((0, None), None, ("claude ░░░░░░░░░░ 0%", "codex  --")),
-            (None, (0, None), ("claude --", "codex  ░░░░░░░░░░ 0%")),
+            ((23.5, 4320), (18, 13200), ("claude ███░░░░░░░  24% 1h12m", "codex  ██░░░░░░░░  18% 3h40m")),
+            ((0, None), None, ("claude ░░░░░░░░░░   0%", "codex  --")),
+            (None, (0, None), ("claude --", "codex  ░░░░░░░░░░   0%")),
         ):
             with self.subTest(claude=claude, codex=codex):
                 frame = render.render_frame({"claude": claude, "codex": codex})

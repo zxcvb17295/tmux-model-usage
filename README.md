@@ -4,9 +4,9 @@ tmux-model-usage shows the five-hour subscription usage for Claude Code, Codex, 
 
 ```text
 ╭────────────────────────────╮
-│claude ███████░░░ 68% 1h12m │
-│codex  ██░░░░░░░░ 18% 3h40m │
-│agy    ████░░░░░░ 40% 2h05m │
+│claude ███████░░░  68% 1h12m│
+│codex  ██░░░░░░░░  18% 3h40m│
+│agy    ████░░░░░░  40% 2h05m│
 ╰────────────────────────────╯
 ```
 ![tmux-model-usage dashboard in the top-right corner of a tmux window](docs/screenshot.png)
@@ -122,6 +122,7 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 - The last column shows the time until the quota resets.
 - An expired reset time displays `0%` with no countdown. The unused Antigravity quota (100% remaining) also displays `0%` with no countdown. Claude Code and Codex entries with a future reset time keep their countdown even at `0%`.
 - A provider with no usable data displays `--`.
+- The bar and percentage turn green below 60%, yellow from 60%, and red from 85%. Set `NO_COLOR` in the tmux environment to draw the pane without colors.
 
 ## Options
 
