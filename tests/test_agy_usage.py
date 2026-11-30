@@ -13,6 +13,10 @@ from scripts import agy_usage
 from scripts.agy_quota_fetch import fetch_quota
 from scripts.agy_usage import maybe_refresh_agy, parse_agy_quota, read_agy_primary
 
+# Linux stamps file times from a coarse clock, so st_mtime can read a few
+# milliseconds earlier than a time.time() taken just before the write (about 6 ms on WSL2).
+MTIME_SLACK = 0.05
+
 
 NOW = 1795950000
 RESET = 1795961053
@@ -143,7 +147,7 @@ class CacheTests(unittest.TestCase):
         fetched_at = cached.pop("fetched_at")
         self.assertEqual(cached, {"remaining_fraction": 0.75, "resets_at": RESET})
         self.assertLessEqual(before, fetched_at)
-        self.assertLessEqual(fetched_at, self.attempt.stat().st_mtime)
+        self.assertLessEqual(fetched_at, self.attempt.stat().st_mtime + MTIME_SLACK)
         self.assertEqual(set(self.directory.iterdir()), {self.cache, self.attempt})
 
     def test_fetch_failure_keeps_cache_and_releases_lock(self):
@@ -212,4 +216,4 @@ class CacheTests(unittest.TestCase):
             maybe_refresh_agy(now + 1)
             start.assert_called_once()
         self.assertFalse(self.lock.exists())
-        self.assertGreaterEqual(self.attempt.stat().st_mtime, now)
+        self.assertGreaterEqual(self.attempt.stat().st_mtime + MTIME_SLACK, now)
