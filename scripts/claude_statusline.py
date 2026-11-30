@@ -14,6 +14,25 @@ else:
     from claude_usage import claude_cache_path, parse_claude_quota
 
 
+def _cached_quota(path):
+    try:
+        with path.open("rb") as stream:
+            return parse_claude_quota(json.load(stream))
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _is_stale(quota, cached):
+    # Several Claude Code sessions share this cache, and an idle one keeps reporting the
+    # quota from its last API response. Usage only grows within a window, so a lower
+    # percentage for the same window, or an earlier window, is older data.
+    if cached is None:
+        return False
+    used_percentage, resets_at = quota
+    cached_used, cached_resets = cached
+    return resets_at < cached_resets or (resets_at == cached_resets and used_percentage < cached_used)
+
+
 def cache_quota(payload):
     data = json.loads(payload)
     limits = data.get("rate_limits") if isinstance(data, dict) else None
@@ -23,6 +42,8 @@ def cache_quota(payload):
 
     used_percentage, resets_at = quota
     path = claude_cache_path()
+    if _is_stale(quota, _cached_quota(path)):
+        return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary_path = None
     try:

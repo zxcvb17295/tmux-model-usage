@@ -92,6 +92,23 @@ sys.exit(3)
         self.assertTrue(self.cache.is_dir())
         self.assertEqual(list(self.cache.parent.iterdir()), [self.cache])
 
+    def cached(self):
+        return {key: value for key, value in json.loads(self.cache.read_bytes()).items() if key != "updated_at"}
+
+    def test_stale_session_does_not_overwrite_newer_quota(self):
+        self.assert_forwarded(status_payload(used=4))
+        for payload in (status_payload(used=0), status_payload(used=50, resets=NOW + 4320 - 18000)):
+            with self.subTest(payload=payload):
+                self.assert_forwarded(payload)
+                self.assertEqual(self.cached(), {"used_percentage": 4, "resets_at": NOW + 4320})
+
+    def test_higher_usage_or_new_window_overwrites(self):
+        self.assert_forwarded(status_payload(used=4))
+        for used, resets in ((4, NOW + 4320), (7.5, NOW + 4320), (0, NOW + 4320 + 18000)):
+            with self.subTest(used=used, resets=resets):
+                self.assert_forwarded(status_payload(used=used, resets=resets))
+                self.assertEqual(self.cached(), {"used_percentage": used, "resets_at": resets})
+
     def test_no_command_writes_cache_and_exits_silently(self):
         result = self.run_statusline(status_payload())
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
