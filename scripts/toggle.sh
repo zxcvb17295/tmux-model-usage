@@ -86,11 +86,14 @@ open_window() {
     return 0
   fi
 
+  # Focus never stays on the dashboard. Once it is the last pane, close it instead:
+  # last-pane would fail with "no last pane" when the work pane exits.
   pane="$(tmux new-pane -dA -B none -x "$width" -y "$height" \
     -X "$((window_width - width))" -Y 0 -t "$target" -P -F '#{pane_id}' \
     -e PYTHONIOENCODING=utf-8 python3 "$CURRENT_DIR/render.py" --refresh "$refresh")" || return 1
   if ! tmux select-pane -d -t "$pane" ';' \
-    set-hook -p -t "$pane" window-pane-changed "last-pane -Z -t '$pane'" ';' \
+    set-hook -p -t "$pane" window-pane-changed \
+      "if-shell -F -t '$pane' '#{==:#{window_panes},1}' \"kill-pane -t '$pane'\" \"last-pane -Z -t '$pane'\"" ';' \
     set-option -p -t "$pane" @model_usage_owner "$session" ';' \
     set-option -p -t "$pane" @model_usage 1; then
     tmux kill-pane -t "$pane"

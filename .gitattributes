@@ -1,0 +1,4 @@
+# Bash reads CR as part of the command, so scripts that run in WSL stay LF on Windows checkouts.
+*.sh text eol=lf
+*.tmux text eol=lf
+*.py text eol=lf
