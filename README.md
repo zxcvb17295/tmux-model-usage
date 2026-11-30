@@ -76,6 +76,34 @@ If you already run a status-line program, prepend the adapter to that invocation
 }
 ```
 
+#### Windows Claude Code with tmux in WSL
+
+If tmux runs in WSL but you start the Windows `claude.exe` from it, Claude Code reads the Windows settings file (`%USERPROFILE%\.claude\settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR`), not the one in WSL. Add the adapter to that file and run it through `wsl.exe` so that it writes `claude.json` to the WSL cache directory that tmux reads. Replace the example paths with yours.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "wsl.exe -e python3 //mnt/c/path/to/tmux-model-usage/scripts/claude_statusline.py"
+  }
+}
+```
+
+Write the WSL path with a leading `//`. On Windows, Claude Code can run the command through Git Bash, which rewrites an argument that starts with `/mnt/...` into a Windows path. Git Bash and cmd both pass `//mnt/...` unchanged, and Linux reads it as `/mnt/...`.
+
+To keep an existing Windows status-line program, append it after the adapter. WSL can run Windows executables, so the adapter can start `powershell.exe` directly.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "wsl.exe -e python3 //mnt/c/path/to/tmux-model-usage/scripts/claude_statusline.py powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:/path/to/statusline.ps1"
+  }
+}
+```
+
+Each status-line refresh starts `wsl.exe`, which adds a short delay.
+
 ### Codex CLI
 
 The pane reads local JSONL logs from `~/.codex/sessions` or `$CODEX_HOME/sessions` on each redraw. It checks the latest three date directories for a `rate_limits.primary` entry with a 300-minute window. Codex CLI updates the source data as it writes session logs.
@@ -118,7 +146,7 @@ The plugin reads no login credentials or Keychain entries. It reads Claude's sta
 
 ## Troubleshooting
 
-- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses.
+- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses. If you run the Windows `claude.exe` from tmux in WSL, configure the Windows settings file as described in [Windows Claude Code with tmux in WSL](#windows-claude-code-with-tmux-in-wsl).
 - If the `codex` row shows `--`, use Codex CLI and check that tmux can read session logs from `~/.codex/sessions` or `$CODEX_HOME/sessions`. The logs need a primary quota entry with a five-hour window.
 - If the `agy` row shows `--`, check that `agy` is available to tmux, or set `TMUX_MODEL_USAGE_AGY_BIN` to its executable path. Sign in with a Google account and verify that `agy -p /quota --output-format json` returns a `gemini-5h` bucket under Gemini Models. Allow time for the query and the next redraw.
 
