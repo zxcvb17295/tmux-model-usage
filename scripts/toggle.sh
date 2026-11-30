@@ -43,6 +43,9 @@ remove_owned_panes() {
     seen="$seen$pane "
     if [[ "$selection" = all || "$linked" = 1 || "$count" = 1 || $'\n'"$windows"$'\n' != *$'\n'"$window"$'\n'* ]]; then
       tmux kill-pane -t "$pane" 2>/dev/null || true
+    else
+      # A floating pane keeps its offset when the window resizes; pin it back to the corner.
+      tmux move-pane -t "$pane" -P top-right 2>/dev/null || true
     fi
   done <<< "$owned"
 }
@@ -123,7 +126,8 @@ size="$(python3 "$CURRENT_DIR/render.py" --size)"
 read -r width height <<< "$size"
 
 # A work pane may disappear in the same sample that first sees its dashboard.
-window_state='#{window_id}=#{window_linked}/#{&&:#{==:#{window_panes},1},#{==:#{@model_usage},1}} '
+# The size makes a resize trigger a sync, which moves the dashboard back to the corner.
+window_state='#{window_id}=#{window_linked}/#{&&:#{==:#{window_panes},1},#{==:#{@model_usage},1}}/#{window_width}x#{window_height} '
 topology="#{W:$window_state,$window_state}"
 if [ "$mode" != --sync ]; then
   initial_windows="$(tmux display-message -p -t "$session" "$topology")"
