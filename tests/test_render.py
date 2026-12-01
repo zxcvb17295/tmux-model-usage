@@ -14,7 +14,9 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(progress_bar(percent), "█" * expected + "░" * (10 - expected))
 
     def test_time_formats(self):
-        for seconds, expected in ((4320, "1h12m"), (2700, "45m"), (187200, "2d4h")):
+        for seconds, expected in ((4320, "1h12m"), (2700, "45m"), (187200, "2d4h"),
+                                  (9 * 86400 + 23 * 3600, "9d23h"), (30 * 86400 + 14 * 3600, "30d"),
+                                  (365 * 86400, "365d")):
             with self.subTest(seconds=seconds):
                 self.assertEqual(format_time(seconds), expected)
 
@@ -69,7 +71,7 @@ class RenderTests(unittest.TestCase):
 
     def test_spend_line_shows_amount_and_days(self):
         for usage, expected in (
-            ((9.74, 30 * 86400 + 5, 29.22), "claude █░░░░░░░░░ $29.2 30d0h"),
+            ((9.74, 30 * 86400 + 14 * 3600, 29.22), "claude █░░░░░░░░░ $29.2   30d"),
             ((0.1, 7200, 0.3), "claude ░░░░░░░░░░ $0.30 2h00m"),
             ((97.3, 59, 291.9), "claude ██████████  $292    0m"),
             ((0, None, 1234), "claude ░░░░░░░░░░ $1.2k"),

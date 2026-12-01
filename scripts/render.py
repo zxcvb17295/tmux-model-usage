@@ -38,7 +38,8 @@ def format_time(seconds):
     hours, minutes = divmod(max(0, int(seconds)) // 60, 60)
     if hours >= 24:
         days, hours = divmod(hours, 24)
-        return f"{days}d{hours}h"
+        # The time column holds five characters, so ten days or more drop the hours.
+        return f"{days}d" if days >= 10 else f"{days}d{hours}h"
     if hours:
         return f"{hours}h{minutes:02d}m"
     return f"{minutes}m"

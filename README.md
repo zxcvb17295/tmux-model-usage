@@ -109,7 +109,7 @@ Each status-line refresh starts `wsl.exe`, which adds a short delay.
 When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriAI/litellm) proxy, the status line has no five-hour quota. In that case the adapter queries `GET /key/info` on `ANTHROPIC_BASE_URL` with the session's `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) at most once every 60 seconds. It saves the key's spend, budget and budget reset time to `claude_spend.json`; the token is never written to disk. The `claude` row then shows the spend, a bar for the share of the budget used and the time until the budget resets:
 
 ```text
-│claude █░░░░░░░░░ $29.2 30d0h│
+│claude █░░░░░░░░░ $29.2   30d│
 ```
 
 The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
