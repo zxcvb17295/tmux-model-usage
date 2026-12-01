@@ -19,27 +19,27 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(format_time(seconds), expected)
 
     def test_codex_line(self):
-        self.assertEqual(format_line("codex", 24, 12420, 6), "codex  ███░░░░░░░  24% 3h27m")
+        self.assertEqual(format_line("codex", 24, 12420, 6), "codex  ███░░░░░░░   24% 3h27m")
 
     def test_rounds_percentage_half_up(self):
-        self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ██░░░░░░░░  19% 3h40m")
+        self.assertEqual(format_line("codex", 18.5, 13200, 6), "codex  ██░░░░░░░░   19% 3h40m")
 
     def test_missing_data(self):
         rows = render.render_frame({}).splitlines()[1:-1]
         self.assertEqual([row[1:-1].rstrip() for row in rows], ["claude --", "codex  --", "agy    --"])
 
     def test_expired_data(self):
-        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░░░   0%")
+        self.assertEqual(format_line("codex", 0, None, 6), "codex  ░░░░░░░░░░    0%")
 
     def test_agy_line(self):
         for quota, expected in (
-            ((25, 4320), "agy    ███░░░░░░░  25% 1h12m"),
-            ((0, None), "agy    ░░░░░░░░░░   0%"),
+            ((25, 4320), "agy    ███░░░░░░░   25% 1h12m"),
+            ((0, None), "agy    ░░░░░░░░░░    0%"),
             (None, "agy    --"),
         ):
             with self.subTest(quota=quota):
                 row = render.render_frame({"agy": quota}).splitlines()[3]
-                self.assertEqual(len(row), 30)
+                self.assertEqual(len(row), 31)
                 self.assertEqual(row[1:-1].rstrip(), expected)
 
     def test_size_fits_widest_line_without_reading_sessions(self):
@@ -47,15 +47,15 @@ class RenderTests(unittest.TestCase):
             with patch.object(render, "read_codex_primary", side_effect=AssertionError("read sessions")), \
                  patch.object(render, "read_claude", side_effect=AssertionError("read cache")):
                 render.main()
-        self.assertEqual(out.getvalue(), "30 5\n")
+        self.assertEqual(out.getvalue(), "31 5\n")
         rows = render.render_frame({"codex": (100, 17940)}).split("\x1b[H", 1)[1].splitlines()
         self.assertEqual(len(rows), 5)
-        self.assertTrue(all(len(row) == 30 for row in rows))
-        self.assertEqual(rows[2], "│codex  ██████████ 100% 4h59m│")
+        self.assertTrue(all(len(row) == 31 for row in rows))
+        self.assertEqual(rows[2], "│codex  ██████████  100% 4h59m│")
 
     def test_long_lines_are_truncated_to_box_width(self):
         row = render.render_frame({"codex": (12500, 17940)}).splitlines()[2]
-        self.assertEqual(row, "│codex  ██████████ 12500% 4h5│")
+        self.assertEqual(row, "│codex  ██████████ 12500% 4h59│")
 
     def test_color_keeps_visible_text_and_width(self):
         import re
@@ -69,14 +69,14 @@ class RenderTests(unittest.TestCase):
 
     def test_spend_line_shows_amount_and_days(self):
         for usage, expected in (
-            ((9.74, 30 * 86400 + 5, 29.22), "claude █░░░░░░░░░ $29.2  30d"),
-            ((0.1, 7200, 0.3), "claude ░░░░░░░░░░ $0.30   2h"),
-            ((97.3, 59, 291.9), "claude ██████████  $292   0m"),
+            ((9.74, 30 * 86400 + 5, 29.22), "claude █░░░░░░░░░ $29.2 30d0h"),
+            ((0.1, 7200, 0.3), "claude ░░░░░░░░░░ $0.30 2h00m"),
+            ((97.3, 59, 291.9), "claude ██████████  $292    0m"),
             ((0, None, 1234), "claude ░░░░░░░░░░ $1.2k"),
         ):
             with self.subTest(usage=usage):
                 row = render.render_frame({"claude": usage}).splitlines()[1]
-                self.assertEqual(len(row), 30)
+                self.assertEqual(len(row), 31)
                 self.assertEqual(row[1:-1].rstrip(), expected)
         import re
         colored = render.render_frame({"claude": (9.74, 86400, 29.22)}, color=True)
@@ -95,12 +95,12 @@ class RenderTests(unittest.TestCase):
 
     def test_each_provider_displays_its_own_quota(self):
         for claude, codex, expected in (
-            ((23.5, 4320), (18, 13200), ("claude ███░░░░░░░  24% 1h12m", "codex  ██░░░░░░░░  18% 3h40m")),
-            ((0, None), None, ("claude ░░░░░░░░░░   0%", "codex  --")),
-            (None, (0, None), ("claude --", "codex  ░░░░░░░░░░   0%")),
+            ((23.5, 4320), (18, 13200), ("claude ███░░░░░░░   24% 1h12m", "codex  ██░░░░░░░░   18% 3h40m")),
+            ((0, None), None, ("claude ░░░░░░░░░░    0%", "codex  --")),
+            (None, (0, None), ("claude --", "codex  ░░░░░░░░░░    0%")),
         ):
             with self.subTest(claude=claude, codex=codex):
                 frame = render.render_frame({"claude": claude, "codex": codex})
                 rows = frame.split("\x1b[H", 1)[1].splitlines()
-                self.assertEqual([len(row) for row in rows], [30] * 5)
+                self.assertEqual([len(row) for row in rows], [31] * 5)
                 self.assertEqual([row[1:-1].rstrip() for row in rows[1:4]], [*expected, "agy    --"])

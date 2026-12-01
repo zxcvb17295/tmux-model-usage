@@ -45,7 +45,7 @@ def format_time(seconds):
 
 
 def format_money(amount):
-    # Five columns, the width of a percent plus its gap: $9.99, $29.2, $292, $1.2k.
+    # Five columns, the width of the percent column: $9.99, $29.2, $292, $1.2k.
     if amount < 9.995:
         return f"${amount:.2f}"
     if amount < 99.95:
@@ -55,26 +55,17 @@ def format_money(amount):
     return f"${amount / 1000:.1f}k" if amount < 9950 else f"${amount / 1000:.0f}k"
 
 
-def format_days(seconds):
-    # Budget windows span days, so the countdown keeps one unit to fit four columns.
-    minutes = max(0, int(seconds)) // 60
-    if minutes >= 24 * 60:
-        return f"{minutes // (24 * 60)}d"
-    if minutes >= 60:
-        return f"{minutes // 60}h"
-    return f"{minutes}m"
-
-
 def format_line(name, percent, seconds, name_width, amount=None):
     label = f"{name:<{name_width}}"
     if percent is None:
         return f"{label} --"
     if amount is not None:
-        line = f"{label} {progress_bar(percent)} {format_money(amount):>5}"
-        return line + (f" {format_days(seconds):>4}" if seconds is not None else "")
-    rounded_percent = percent if isinstance(percent, int) else math.floor(percent + 0.5)
-    # Fixed-width columns keep the countdowns aligned: percent right-aligned in 4, time in 5.
-    line = f"{label} {progress_bar(percent)} {f'{rounded_percent}%':>4}"
+        value = format_money(amount)
+    else:
+        rounded_percent = percent if isinstance(percent, int) else math.floor(percent + 0.5)
+        value = f"{rounded_percent}%"
+    # Fixed-width columns keep every row aligned: percent or spend right-aligned in 5, time in 5.
+    line = f"{label} {progress_bar(percent)} {value:>5}"
     if seconds is not None:
         line += f" {format_time(seconds):>5}"
     return line

@@ -3,11 +3,11 @@
 tmux-model-usage shows the five-hour subscription usage for Claude Code, Codex, and Antigravity in a floating pane at the top right of each eligible tmux window.
 
 ```text
-╭────────────────────────────╮
-│claude ███████░░░  68% 1h12m│
-│codex  ██░░░░░░░░  18% 3h40m│
-│agy    ████░░░░░░  40% 2h05m│
-╰────────────────────────────╯
+╭─────────────────────────────╮
+│claude ███████░░░   68% 1h12m│
+│codex  ██░░░░░░░░   18% 3h40m│
+│agy    ████░░░░░░   40% 2h05m│
+╰─────────────────────────────╯
 ```
 ![tmux-model-usage dashboard in the top-right corner of a tmux window](docs/screenshot.png)
 
@@ -44,7 +44,7 @@ run-shell "/path/to/tmux-model-usage/model-usage.tmux"
 
 ## Usage
 
-Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the 30-column, 5-row pane are skipped.
+Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the 31-column, 5-row pane are skipped.
 
 ## Data sources
 
@@ -106,10 +106,10 @@ Each status-line refresh starts `wsl.exe`, which adds a short delay.
 
 #### API billing through a LiteLLM proxy
 
-When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriAI/litellm) proxy, the status line has no five-hour quota. In that case the adapter queries `GET /key/info` on `ANTHROPIC_BASE_URL` with the session's `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) at most once every 60 seconds. It saves the key's spend, budget and budget reset time to `claude_spend.json`; the token is never written to disk. The `claude` row then shows the spend, a bar for the share of the budget used and the days until the budget resets:
+When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriAI/litellm) proxy, the status line has no five-hour quota. In that case the adapter queries `GET /key/info` on `ANTHROPIC_BASE_URL` with the session's `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) at most once every 60 seconds. It saves the key's spend, budget and budget reset time to `claude_spend.json`; the token is never written to disk. The `claude` row then shows the spend, a bar for the share of the budget used and the time until the budget resets:
 
 ```text
-│claude █░░░░░░░░░ $29.2  30d│
+│claude █░░░░░░░░░ $29.2 30d0h│
 ```
 
 The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
@@ -134,7 +134,7 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 - The last column shows the time until the quota resets.
 - An expired reset time displays `0%` with no countdown. The unused Antigravity quota (100% remaining) also displays `0%` with no countdown. Claude Code and Codex entries with a future reset time keep their countdown even at `0%`.
 - A provider with no usable data displays `--`.
-- An API-billed `claude` row shows the dollar spend instead of the percentage, and the countdown in whole days, hours or minutes.
+- An API-billed `claude` row shows the dollar spend in place of the percentage.
 - The bar and percentage turn green below 60%, yellow from 60%, and red from 85%. Set `NO_COLOR` in the tmux environment to draw the pane without colors.
 
 ## Options
