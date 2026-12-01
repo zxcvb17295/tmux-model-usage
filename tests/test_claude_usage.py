@@ -4,13 +4,15 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.claude_statusline import cache_quota
-from scripts.claude_usage import read_claude_primary
+from scripts.claude_statusline import cache_quota, cache_spend
+from scripts.claude_usage import read_claude, read_claude_primary, read_claude_spend
 
 
 NOW = 1795950000
@@ -35,7 +37,8 @@ class StatuslineTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.cache = self.root / "override" / "claude.json"
-        self.env = {**os.environ, "TMUX_MODEL_USAGE_CACHE_DIR": str(self.cache.parent)}
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("ANTHROPIC_")}
+        self.env["TMUX_MODEL_USAGE_CACHE_DIR"] = str(self.cache.parent)
         self.forwarded = self.root / "forwarded"
         self.command = (sys.executable, "-c", """
 import sys
@@ -174,3 +177,78 @@ class ClaudeUsageTests(unittest.TestCase):
             with self.subTest(content=content):
                 self.cache.write_bytes(content)
                 self.assertIsNone(read_claude_primary(NOW))
+
+
+class KeyInfoHandler(BaseHTTPRequestHandler):
+    requests = []
+    body = {"info": {"spend": 29.21, "max_budget": 300.0, "budget_reset_at": "2027-01-01T00:00:00+00:00",
+                     "user_id": "private"}}
+
+    def do_GET(self):
+        type(self).requests.append((self.path, self.headers.get("Authorization")))
+        data = json.dumps(self.body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class ClaudeSpendTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.dir = Path(temporary.name)
+        KeyInfoHandler.requests = []
+        server = HTTPServer(("127.0.0.1", 0), KeyInfoHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f"http://127.0.0.1:{server.server_port}/"
+        environment = patch.dict(os.environ, {"TMUX_MODEL_USAGE_CACHE_DIR": str(self.dir),
+                                              "ANTHROPIC_BASE_URL": self.base,
+                                              "ANTHROPIC_AUTH_TOKEN": "sk-secret"}, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def spend_cache(self):
+        return json.loads((self.dir / "claude_spend.json").read_text())
+
+    def test_api_session_caches_spend_without_the_token(self):
+        cache_spend(b'{"cost": {"total_cost_usd": 1.5}}', now=NOW)
+        self.assertEqual(KeyInfoHandler.requests, [("/key/info", "Bearer sk-secret")])
+        self.assertEqual(self.spend_cache(), {"spend": 29.21, "max_budget": 300.0,
+                                              "resets_at": 1798761600, "updated_at": NOW})
+        self.assertNotIn("sk-secret", (self.dir / "claude_spend.json").read_text())
+        self.assertEqual(read_claude_spend(NOW), (29.21 * 100 / 300, 1798761600 - NOW, 29.21))
+
+    def test_queries_at_most_once_a_minute(self):
+        for now in (NOW, NOW + 59):
+            cache_spend(b"{}", now=now)
+        self.assertEqual(len(KeyInfoHandler.requests), 1)
+        cache_spend(b"{}", now=NOW + 60)
+        self.assertEqual(len(KeyInfoHandler.requests), 2)
+
+    def test_skips_subscription_or_unconfigured_sessions(self):
+        cache_spend(status_payload(), now=NOW)
+        for name in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"):
+            with self.subTest(missing=name), patch.dict(os.environ):
+                del os.environ[name]
+                cache_spend(b"{}", now=NOW)
+        self.assertEqual(KeyInfoHandler.requests, [])
+        self.assertFalse((self.dir / "claude_spend.json").exists())
+
+    def test_latest_billing_mode_wins(self):
+        quota = self.dir / "claude.json"
+        spend = self.dir / "claude_spend.json"
+        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW - 5}))
+        spend.write_text(json.dumps({"spend": 3.0, "max_budget": None, "resets_at": None, "updated_at": NOW}))
+        self.assertEqual(read_claude(NOW), (0, None, 3.0))
+        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW + 1}))
+        self.assertEqual(read_claude(NOW), (40, 600))
+        quota.unlink()
+        spend.write_text("{broken")
+        self.assertIsNone(read_claude(NOW))

@@ -104,6 +104,18 @@ To keep an existing Windows status-line program, append it after the adapter. WS
 
 Each status-line refresh starts `wsl.exe`, which adds a short delay.
 
+#### API billing through a LiteLLM proxy
+
+When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriAI/litellm) proxy, the status line has no five-hour quota. In that case the adapter queries `GET /key/info` on `ANTHROPIC_BASE_URL` with the session's `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) at most once every 60 seconds. It saves the key's spend, budget and budget reset time to `claude_spend.json`; the token is never written to disk. The `claude` row then shows the spend, a bar for the share of the budget used and the days until the budget resets:
+
+```text
+│claude █░░░░░░░░░ $29.2  30d│
+```
+
+The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
+
+The adapter reads these variables from the environment Claude Code gives the status-line command. With the `wsl.exe` setup above, add them to `WSLENV` so they reach WSL, for example `ANTHROPIC_BASE_URL:ANTHROPIC_AUTH_TOKEN` appended to your existing `WSLENV` value.
+
 ### Codex CLI
 
 The pane reads local JSONL logs from `~/.codex/sessions` or `$CODEX_HOME/sessions` on each redraw. It checks the latest three date directories for a `rate_limits.primary` entry with a 300-minute window. Codex CLI updates the source data as it writes session logs.
@@ -122,6 +134,7 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 - The last column shows the time until the quota resets.
 - An expired reset time displays `0%` with no countdown. The unused Antigravity quota (100% remaining) also displays `0%` with no countdown. Claude Code and Codex entries with a future reset time keep their countdown even at `0%`.
 - A provider with no usable data displays `--`.
+- An API-billed `claude` row shows the dollar spend instead of the percentage, and the countdown in whole days, hours or minutes.
 - The bar and percentage turn green below 60%, yellow from 60%, and red from 85%. Set `NO_COLOR` in the tmux environment to draw the pane without colors.
 
 ## Options
@@ -143,11 +156,11 @@ The tmux server starts the dashboard panes. Export the variables below before st
 
 ## Privacy
 
-The plugin reads no login credentials or Keychain entries. It reads Claude's status-line JSON from standard input, Codex's local session JSONL files, and quota JSON returned by the Antigravity CLI. It reads back the cached quotas from `claude.json` and `agy.json`. The plugin writes only in the cache directory, where it keeps those two files, temporary files for atomic updates, and `agy.attempt` and `agy.lock` for coordinating queries. The only network query the plugin initiates is through Antigravity CLI's `/quota` command.
+The plugin reads no login credentials or Keychain entries. It reads Claude's status-line JSON from standard input, Codex's local session JSONL files, and quota JSON returned by the Antigravity CLI. It reads back the cached data from `claude.json`, `claude_spend.json` and `agy.json`. The plugin writes only in the cache directory, where it keeps those three files, temporary files for atomic updates, and `agy.attempt`, `agy.lock` and `claude_spend.attempt` for coordinating queries. The plugin initiates two network queries: Antigravity CLI's `/quota` command, and, for API-billed Claude Code sessions with `ANTHROPIC_BASE_URL` set, `GET /key/info` on that proxy with the session's own token.
 
 ## Troubleshooting
 
-- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses. If you run the Windows `claude.exe` from tmux in WSL, configure the Windows settings file as described in [Windows Claude Code with tmux in WSL](#windows-claude-code-with-tmux-in-wsl).
+- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses. For API billing, check that `ANTHROPIC_BASE_URL` points at a LiteLLM proxy and that `claude_spend.json` appears instead. If you run the Windows `claude.exe` from tmux in WSL, configure the Windows settings file as described in [Windows Claude Code with tmux in WSL](#windows-claude-code-with-tmux-in-wsl).
 - If the `codex` row shows `--`, use Codex CLI and check that tmux can read session logs from `~/.codex/sessions` or `$CODEX_HOME/sessions`. The logs need a primary quota entry with a five-hour window.
 - If the `agy` row shows `--`, check that `agy` is available to tmux, or set `TMUX_MODEL_USAGE_AGY_BIN` to its executable path. Sign in with a Google account and verify that `agy -p /quota --output-format json` returns a `gemini-5h` bucket under Gemini Models. Allow time for the query and the next redraw.
 

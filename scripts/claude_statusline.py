@@ -5,13 +5,21 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
+from datetime import datetime
 
 sys.dont_write_bytecode = True
 
 if __package__:
-    from .claude_usage import claude_cache_path, parse_claude_quota
+    from .claude_usage import claude_cache_path, claude_spend_path, parse_claude_quota
+    from .quota_common import is_number
 else:
-    from claude_usage import claude_cache_path, parse_claude_quota
+    from claude_usage import claude_cache_path, claude_spend_path, parse_claude_quota
+    from quota_common import is_number
+
+# /key/info is a LiteLLM proxy endpoint; query it at most once a minute, from any session.
+SPEND_INTERVAL = 60
+SPEND_TIMEOUT = 3
 
 
 def _cached_quota(path):
@@ -44,16 +52,20 @@ def cache_quota(payload):
     path = claude_cache_path()
     if _is_stale(quota, _cached_quota(path)):
         return
+    _write_json(path, {
+        "used_percentage": used_percentage,
+        "resets_at": resets_at,
+        "updated_at": int(time.time()),
+    })
+
+
+def _write_json(path, data):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary_path = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
             temporary_path = stream.name
-            json.dump({
-                "used_percentage": used_percentage,
-                "resets_at": resets_at,
-                "updated_at": int(time.time()),
-            }, stream)
+            json.dump(data, stream)
         os.replace(temporary_path, path)
         temporary_path = None
     finally:
@@ -61,13 +73,63 @@ def cache_quota(payload):
             os.unlink(temporary_path)
 
 
+def _reset_time(value):
+    try:
+        return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, ValueError):
+        return None
+
+
+def fetch_key_spend(base_url, token):
+    request = urllib.request.Request(
+        base_url.rstrip("/") + "/key/info", headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request, timeout=SPEND_TIMEOUT) as response:
+        data = json.load(response)
+    info = data.get("info") if isinstance(data, dict) else None
+    if not isinstance(info, dict) or not is_number(info.get("spend")):
+        return None
+    max_budget = info.get("max_budget")
+    return {
+        "spend": info["spend"],
+        "max_budget": max_budget if is_number(max_budget) else None,
+        "resets_at": _reset_time(info.get("budget_reset_at")),
+    }
+
+
+def cache_spend(payload, now=None):
+    # Only API-billed sessions: a subscription reports rate_limits, and the default
+    # Anthropic endpoint has no /key/info. The token is sent only to the configured proxy.
+    data = json.loads(payload)
+    if not isinstance(data, dict) or data.get("rate_limits"):
+        return
+    base_url = os.environ.get("ANTHROPIC_BASE_URL")
+    token = os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY")
+    if not base_url or not token:
+        return
+    now = time.time() if now is None else now
+    path = claude_spend_path()
+    attempt = path.with_name("claude_spend.attempt")
+    try:
+        if now - attempt.stat().st_mtime < SPEND_INTERVAL:
+            return
+    except OSError:
+        pass
+    attempt.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    attempt.touch()
+    os.utime(attempt, (now, now))
+    spend = fetch_key_spend(base_url, token)
+    if spend is not None:
+        _write_json(path, {**spend, "updated_at": int(now)})
+
+
 def main():
     payload = sys.stdin.buffer.read()
-    try:
-        cache_quota(payload)
-    except (OSError, ValueError, RuntimeError):
-        # A failed cache update must not interrupt the status line.
-        pass
+    # A failed cache update must not interrupt the status line.
+    for update in (cache_quota, cache_spend):
+        try:
+            update(payload)
+        except (OSError, ValueError, RuntimeError):
+            pass
 
     command = sys.argv[1:]
     if not command:

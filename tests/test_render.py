@@ -45,7 +45,7 @@ class RenderTests(unittest.TestCase):
     def test_size_fits_widest_line_without_reading_sessions(self):
         with patch("sys.argv", ["render.py", "--size"]), redirect_stdout(io.StringIO()) as out:
             with patch.object(render, "read_codex_primary", side_effect=AssertionError("read sessions")), \
-                 patch.object(render, "read_claude_primary", side_effect=AssertionError("read cache")):
+                 patch.object(render, "read_claude", side_effect=AssertionError("read cache")):
                 render.main()
         self.assertEqual(out.getvalue(), "30 5\n")
         rows = render.render_frame({"codex": (100, 17940)}).split("\x1b[H", 1)[1].splitlines()
@@ -66,6 +66,28 @@ class RenderTests(unittest.TestCase):
                 colored = render.render_frame(usage, color=True)
                 self.assertNotEqual(plain, colored)
                 self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", colored), plain)
+
+    def test_spend_line_shows_amount_and_days(self):
+        for usage, expected in (
+            ((9.74, 30 * 86400 + 5, 29.22), "claude █░░░░░░░░░ $29.2  30d"),
+            ((0.1, 7200, 0.3), "claude ░░░░░░░░░░ $0.30   2h"),
+            ((97.3, 59, 291.9), "claude ██████████  $292   0m"),
+            ((0, None, 1234), "claude ░░░░░░░░░░ $1.2k"),
+        ):
+            with self.subTest(usage=usage):
+                row = render.render_frame({"claude": usage}).splitlines()[1]
+                self.assertEqual(len(row), 30)
+                self.assertEqual(row[1:-1].rstrip(), expected)
+        import re
+        colored = render.render_frame({"claude": (9.74, 86400, 29.22)}, color=True)
+        self.assertEqual(re.sub(r"\[[0-9;]*m", "", colored), render.render_frame({"claude": (9.74, 86400, 29.22)}))
+
+    def test_money_formats(self):
+        for amount, expected in ((0, "$0.00"), (9.99, "$9.99"), (9.996, "$10.0"), (99.94, "$99.9"),
+                                 (99.96, "$100"), (999.4, "$999"), (999.6, "$1.0k"), (12345, "$12k")):
+            with self.subTest(amount=amount):
+                self.assertEqual(render.format_money(amount), expected)
+                self.assertLessEqual(len(expected), 5)
 
     def test_bar_color_follows_usage_level(self):
         self.assertEqual([render.level_color(p) for p in (0, 59, 60, 84, 85, 100)],

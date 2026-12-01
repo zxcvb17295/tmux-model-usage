@@ -2,6 +2,7 @@
 import argparse
 import math
 import os
+import select
 import sys
 import time
 
@@ -10,11 +11,11 @@ sys.dont_write_bytecode = True
 
 if __package__:
     from .agy_usage import maybe_refresh_agy, read_agy_primary
-    from .claude_usage import read_claude_primary
+    from .claude_usage import read_claude
     from .codex_usage import read_codex_primary
 else:
     from agy_usage import maybe_refresh_agy, read_agy_primary
-    from claude_usage import read_claude_primary
+    from claude_usage import read_claude
     from codex_usage import read_codex_primary
 
 
@@ -43,10 +44,34 @@ def format_time(seconds):
     return f"{minutes}m"
 
 
-def format_line(name, percent, seconds, name_width):
+def format_money(amount):
+    # Five columns, the width of a percent plus its gap: $9.99, $29.2, $292, $1.2k.
+    if amount < 9.995:
+        return f"${amount:.2f}"
+    if amount < 99.95:
+        return f"${amount:.1f}"
+    if amount < 999.5:
+        return f"${amount:.0f}"
+    return f"${amount / 1000:.1f}k" if amount < 9950 else f"${amount / 1000:.0f}k"
+
+
+def format_days(seconds):
+    # Budget windows span days, so the countdown keeps one unit to fit four columns.
+    minutes = max(0, int(seconds)) // 60
+    if minutes >= 24 * 60:
+        return f"{minutes // (24 * 60)}d"
+    if minutes >= 60:
+        return f"{minutes // 60}h"
+    return f"{minutes}m"
+
+
+def format_line(name, percent, seconds, name_width, amount=None):
     label = f"{name:<{name_width}}"
     if percent is None:
         return f"{label} --"
+    if amount is not None:
+        line = f"{label} {progress_bar(percent)} {format_money(amount):>5}"
+        return line + (f" {format_days(seconds):>4}" if seconds is not None else "")
     rounded_percent = percent if isinstance(percent, int) else math.floor(percent + 0.5)
     # Fixed-width columns keep the countdowns aligned: percent right-aligned in 4, time in 5.
     line = f"{label} {progress_bar(percent)} {f'{rounded_percent}%':>4}"
@@ -92,13 +117,48 @@ def render_frame(usage, color=False):
     edge = (lambda text: paint(DIM, text)) if color else (lambda text: text)
     rows = []
     for name in NAMES:
-        percent, seconds = usage.get(name) or (None, None)
-        line = format_line(name, percent, seconds, NAME_WIDTH)
+        percent, seconds, *amount = usage.get(name) or (None, None)
+        line = format_line(name, percent, seconds, NAME_WIDTH, *amount)
         line = f"{line:<{CONTENT_WIDTH}.{CONTENT_WIDTH}}"
         if color:
             line = colorize_line(name, percent, line)
         rows.append(edge("│") + line + edge("│"))
     return "\x1b[2J\x1b[H" + "\n".join([edge(f"╭{border}╮"), *rows, edge(f"╰{border}╯")])
+
+
+# The alternate screen keeps redraws out of the scrollback. Mouse reporting hands wheel and
+# drag events to this process, so tmux does not enter copy mode and scroll the box.
+TERMINAL_SETUP = "[?1049h[?1000h"
+TERMINAL_RESET = "[?1000l[?1049l"
+
+
+def quiet_input():
+    # Mouse reports arrive on stdin; turning echo off keeps them from being drawn.
+    try:
+        import termios
+        import tty
+    except ImportError:
+        return None, None
+    try:
+        fd = sys.stdin.fileno()
+        saved = termios.tcgetattr(fd)
+        tty.setcbreak(fd)
+    except (OSError, ValueError, termios.error):
+        return None, None
+    return fd, lambda: termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+def wait(seconds, fd):
+    # Sleep while discarding input, so unread mouse reports do not pile up.
+    deadline = time.monotonic() + seconds
+    while fd is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return fd
+        if select.select([fd], [], [], remaining)[0] and not os.read(fd, 4096):
+            fd = None
+    time.sleep(max(0, deadline - time.monotonic()))
+    return None
 
 
 def main():
@@ -115,17 +175,25 @@ def main():
 
     color = not os.environ.get("NO_COLOR")
     files_without_primary = set()
-    while True:
-        now = int(time.time())
-        maybe_refresh_agy(now)
-        usage = {
-            "claude": read_claude_primary(now),
-            "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
-            "agy": read_agy_primary(now),
-        }
-        sys.stdout.write(render_frame(usage, color=color))
+    fd, restore = quiet_input()
+    sys.stdout.write(TERMINAL_SETUP)
+    try:
+        while True:
+            now = int(time.time())
+            maybe_refresh_agy(now)
+            usage = {
+                "claude": read_claude(now),
+                "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
+                "agy": read_agy_primary(now),
+            }
+            sys.stdout.write(render_frame(usage, color=color))
+            sys.stdout.flush()
+            fd = wait(args.refresh, fd)
+    finally:
+        sys.stdout.write(TERMINAL_RESET)
         sys.stdout.flush()
-        time.sleep(args.refresh)
+        if restore:
+            restore()
 
 
 if __name__ == "__main__":
