@@ -9,7 +9,7 @@ from scripts.render import format_line, format_time, progress_bar
 
 class RenderTests(unittest.TestCase):
     def test_bar_endpoints_and_overflow(self):
-        for percent, expected in ((0, 0), (24, 3), (50, 5), (100, 10), (125, 10)):
+        for percent, expected in ((0, 0), (0.3, 0), (0.6, 1), (24, 3), (50, 5), (100, 10), (125, 10)):
             with self.subTest(percent=percent):
                 self.assertEqual(progress_bar(percent), "█" * expected + "░" * (10 - expected))
 

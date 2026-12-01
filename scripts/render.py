@@ -27,6 +27,8 @@ NAME_WIDTH = max(map(len, NAMES))
 
 
 def progress_bar(percent):
+    # Fill from the displayed (rounded) percent so "0%" never shows a block.
+    percent = percent if isinstance(percent, int) else math.floor(percent + 0.5)
     filled = math.ceil(min(100, max(0, percent)) * BAR_WIDTH / 100)
     return "█" * filled + "░" * (BAR_WIDTH - filled)
 
