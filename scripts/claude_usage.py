@@ -45,24 +45,6 @@ def read_claude_spend(now, cache_path=None):
     return percent, resets_at - now if resets_at and resets_at > now else None, amount
 
 
-def read_claude(now, account=None):
-    # account is "api" or "sub" from @model_usage_claude. Sessions of both kinds can run
-    # at once, so naming one keeps the row from alternating between them.
-    if account == "api":
-        return read_claude_spend(now)
-    if account == "sub":
-        return read_claude_primary(now)
-    # Otherwise whichever billing mode reported last wins: the subscription quota or the API spend.
-    quota, spend = _read_json(claude_cache_path()), _read_json(claude_spend_path())
-    updated = [data.get("updated_at") if data and is_number(data.get("updated_at")) else 0
-               for data in (quota, spend)]
-    if spend is not None and updated[1] >= updated[0]:
-        usage = read_claude_spend(now)
-        if usage is not None:
-            return usage
-    return read_claude_primary(now)
-
-
 def parse_claude_quota(data):
     if isinstance(data, dict):
         used_percentage = data.get("used_percentage")

@@ -3,7 +3,6 @@ import argparse
 import math
 import os
 import select
-import subprocess
 import sys
 import time
 
@@ -12,17 +11,18 @@ sys.dont_write_bytecode = True
 
 if __package__:
     from .agy_usage import maybe_refresh_agy, read_agy_primary
-    from .claude_usage import read_claude
+    from .claude_usage import read_claude_primary, read_claude_spend
     from .codex_usage import read_codex_primary
 else:
     from agy_usage import maybe_refresh_agy, read_agy_primary
-    from claude_usage import read_claude
+    from claude_usage import read_claude_primary, read_claude_spend
     from codex_usage import read_codex_primary
 
 
-NAMES = ("claude", "codex", "agy")
-# 256-color provider labels: Claude orange, Codex teal, Antigravity blue.
-NAME_COLORS = {"claude": "1;38;5;209", "codex": "1;38;5;79", "agy": "1;38;5;75"}
+# litellm is the API spend through a LiteLLM proxy; claude is the subscription quota.
+NAMES = ("litellm", "claude", "codex", "agy")
+# 256-color provider labels: LiteLLM pink, Claude orange, Codex teal, Antigravity blue.
+NAME_COLORS = {"litellm": "1;38;5;199", "claude": "1;38;5;209", "codex": "1;38;5;79", "agy": "1;38;5;75"}
 DIM = "90"
 BAR_WIDTH = 10
 NAME_WIDTH = max(map(len, NAMES))
@@ -125,22 +125,6 @@ TERMINAL_SETUP = "[?1049h[?1000h"
 TERMINAL_RESET = "[?1000l[?1049l"
 
 
-# run-shell expands the format without firing an after-* hook, and only "api" or "sub"
-# ever reaches the shell.
-CLAUDE_OPTION = ("printf '%s' '#{?#{||:#{==:#{@model_usage_claude},api},#{==:#{@model_usage_claude},sub}},"
-                 "#{@model_usage_claude},}'")
-
-
-def read_claude_option():
-    try:
-        result = subprocess.run(["tmux", "run-shell", CLAUDE_OPTION], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    account = result.stdout.strip()
-    return account if account in ("api", "sub") else None
-
-
 def quiet_input():
     # Mouse reports arrive on stdin; turning echo off keeps them from being drawn.
     try:
@@ -191,7 +175,8 @@ def main():
             now = int(time.time())
             maybe_refresh_agy(now)
             usage = {
-                "claude": read_claude(now, read_claude_option()),
+                "litellm": read_claude_spend(now),
+                "claude": read_claude_primary(now),
                 "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
                 "agy": read_agy_primary(now),
             }

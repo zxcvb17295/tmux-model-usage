@@ -1,13 +1,14 @@
 # tmux-model-usage
 
-tmux-model-usage shows the five-hour subscription usage for Claude Code, Codex, and Antigravity in a floating pane at the top right of each eligible tmux window.
+tmux-model-usage shows the five-hour subscription usage for Claude Code, Codex, and Antigravity, plus Claude Code's spend through a LiteLLM proxy, in a floating pane at the top right of each eligible tmux window.
 
 ```text
-╭─────────────────────────────╮
-│claude ███████░░░   68% 1h12m│
-│codex  ██░░░░░░░░   18% 3h40m│
-│agy    ████░░░░░░   40% 2h05m│
-╰─────────────────────────────╯
+╭──────────────────────────────╮
+│litellm ██░░░░░░░░ $59.5   29d│
+│claude  ███████░░░   68% 1h12m│
+│codex   ██░░░░░░░░   18% 3h40m│
+│agy     ████░░░░░░   40% 2h05m│
+╰──────────────────────────────╯
 ```
 ![tmux-model-usage dashboard in the top-right corner of a tmux window](docs/screenshot.png)
 
@@ -44,7 +45,7 @@ run-shell "/path/to/tmux-model-usage/model-usage.tmux"
 
 ## Usage
 
-Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the 31-column, 5-row pane are skipped.
+Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the 32-column, 6-row pane are skipped.
 
 ## Data sources
 
@@ -106,13 +107,13 @@ Each status-line refresh starts `wsl.exe`, which adds a short delay.
 
 #### API billing through a LiteLLM proxy
 
-When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriAI/litellm) proxy, the status line has no five-hour quota. In that case the adapter queries `GET /key/info` on `ANTHROPIC_BASE_URL` with the session's `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) at most once every 60 seconds. It saves the key's spend, budget and budget reset time to `claude_spend.json`; the token is never written to disk. The `claude` row then shows the spend, a bar for the share of the budget used and the time until the budget resets:
+When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriAI/litellm) proxy, the status line has no five-hour quota. In that case the adapter queries `GET /key/info` on `ANTHROPIC_BASE_URL` with the session's `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) at most once every 60 seconds. It saves the key's spend, budget and budget reset time to `claude_spend.json`; the token is never written to disk. The `litellm` row shows the spend, a bar for the share of the budget used and the time until the budget resets:
 
 ```text
-│claude █░░░░░░░░░ $29.2   30d│
+│litellm █░░░░░░░░░ $29.2   30d│
 ```
 
-The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. If subscription and API sessions run at the same time, the row alternates between them. Set [`@model_usage_claude`](#model_usage_claude) to `api` or `sub` to always show one of them. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
+The `claude` row keeps showing the subscription's five-hour quota, so subscription and API sessions can run side by side. Without `ANTHROPIC_BASE_URL`, the adapter makes no query and the `litellm` row shows `--`.
 
 The adapter reads these variables from the environment Claude Code gives the status-line command. With the `wsl.exe` setup above, add them to `WSLENV` so they reach WSL, for example `ANTHROPIC_BASE_URL:ANTHROPIC_AUTH_TOKEN` appended to your existing `WSLENV` value.
 
@@ -134,7 +135,7 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 - The last column shows the time until the quota resets.
 - An expired reset time displays `0%` with no countdown. The unused Antigravity quota (100% remaining) also displays `0%` with no countdown. Claude Code and Codex entries with a future reset time keep their countdown even at `0%`.
 - A provider with no usable data displays `--`.
-- An API-billed `claude` row shows the dollar spend in place of the percentage.
+- The `litellm` row shows the dollar spend in place of the percentage. Its bar is the share of the key's budget, or empty when the key has no budget.
 - The bar and percentage turn green below 60%, yellow from 60%, and red from 85%. Set `NO_COLOR` in the tmux environment to draw the pane without colors.
 
 ## Options
@@ -143,7 +144,6 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 | --- | --- | --- | --- |
 | `@model_usage_key` | `N` | Any tmux key name | When the plugin loads |
 | `@model_usage_refresh` | `15` | Positive integer, in seconds | The next time the dashboard opens |
-| `@model_usage_claude` | Unset | `api`, `sub` | On the next redraw |
 
 Put the settings in `~/.tmux.conf` before the line that loads the plugin, then reload the configuration with `tmux source-file ~/.tmux.conf`. Set them globally with `set -g`.
 
@@ -163,33 +163,6 @@ Seconds between redraws. A missing, zero or non-numeric value uses `15`. The int
 set -g @model_usage_refresh 30
 ```
 
-### `@model_usage_claude`
-
-Chooses what the `claude` row shows:
-
-- `api`: the spend from `claude_spend.json`, for Claude Code billed through a LiteLLM proxy.
-- `sub`: the five-hour quota from `claude.json`, for a Claude subscription.
-- Unset or any other value: whichever of the two was reported last.
-
-Set it when subscription and API sessions run side by side, which otherwise makes the row alternate. The dashboard reads the option on every redraw, so a change shows within one refresh interval without reopening it.
-
-```tmux
-set -g @model_usage_claude api
-```
-
-To change it from a shell, for example in a script that switches Claude Code accounts:
-
-```sh
-tmux set -g @model_usage_claude sub   # show the subscription quota
-tmux set -gu @model_usage_claude      # go back to the latest report
-```
-
-If an account switcher keeps the current account in a file, `~/.tmux.conf` can copy the file's contents to the option when tmux starts:
-
-```tmux
-run-shell 'tmux set -g @model_usage_claude "$(cat ~/.claude-active 2>/dev/null)"'
-```
-
 ### Environment variables
 
 The tmux server starts the dashboard panes. Export the variables below before starting the server, or set them on a running server with `tmux set-environment -g VARIABLE VALUE` and reopen the dashboard. A session-level value takes precedence over the global value. If you set `TMUX_MODEL_USAGE_CACHE_DIR`, also export it with the same value in the environment that starts Claude Code.
@@ -206,7 +179,8 @@ The plugin reads no login credentials or Keychain entries. It reads Claude's sta
 
 ## Troubleshooting
 
-- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses. For API billing, check that `ANTHROPIC_BASE_URL` points at a LiteLLM proxy and that `claude_spend.json` appears instead. If you run the Windows `claude.exe` from tmux in WSL, configure the Windows settings file as described in [Windows Claude Code with tmux in WSL](#windows-claude-code-with-tmux-in-wsl).
+- If the `claude` row shows `--`, check that your subscription exposes the five-hour quota in the Claude Code status line. Check the configured adapter path, get a response in Claude Code, and verify that `claude.json` appears in the cache directory that tmux uses. If you run the Windows `claude.exe` from tmux in WSL, configure the Windows settings file as described in [Windows Claude Code with tmux in WSL](#windows-claude-code-with-tmux-in-wsl).
+- If the `litellm` row shows `--`, check that `ANTHROPIC_BASE_URL` points at a LiteLLM proxy, that the token reaches the status-line command (see `WSLENV` above for WSL), and that `claude_spend.json` appears in the cache directory within a minute of a response.
 - If the `codex` row shows `--`, use Codex CLI and check that tmux can read session logs from `~/.codex/sessions` or `$CODEX_HOME/sessions`. The logs need a primary quota entry with a five-hour window.
 - If the `agy` row shows `--`, check that `agy` is available to tmux, or set `TMUX_MODEL_USAGE_AGY_BIN` to its executable path. Sign in with a Google account and verify that `agy -p /quota --output-format json` returns a `gemini-5h` bucket under Gemini Models. Allow time for the query and the next redraw.
 

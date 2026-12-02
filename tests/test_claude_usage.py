@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.claude_statusline import cache_quota, cache_spend
-from scripts.claude_usage import read_claude, read_claude_primary, read_claude_spend
+from scripts.claude_usage import read_claude_primary, read_claude_spend
 
 
 NOW = 1795950000
@@ -241,27 +241,9 @@ class ClaudeSpendTests(unittest.TestCase):
         self.assertEqual(KeyInfoHandler.requests, [])
         self.assertFalse((self.dir / "claude_spend.json").exists())
 
-    def test_latest_billing_mode_wins(self):
-        quota = self.dir / "claude.json"
+    def test_unreadable_spend_cache_has_no_usage(self):
         spend = self.dir / "claude_spend.json"
-        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW - 5}))
-        spend.write_text(json.dumps({"spend": 3.0, "max_budget": None, "resets_at": None, "updated_at": NOW}))
-        self.assertEqual(read_claude(NOW), (0, None, 3.0))
-        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW + 1}))
-        self.assertEqual(read_claude(NOW), (40, 600))
-        quota.unlink()
         spend.write_text("{broken")
-        self.assertIsNone(read_claude(NOW))
-
-    def test_account_option_picks_the_billing_mode(self):
-        quota = self.dir / "claude.json"
-        spend = self.dir / "claude_spend.json"
-        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW + 9}))
-        spend.write_text(json.dumps({"spend": 3.0, "max_budget": None, "resets_at": None, "updated_at": NOW}))
-        self.assertEqual(read_claude(NOW, "api"), (0, None, 3.0))
-        self.assertEqual(read_claude(NOW), (40, 600))
-        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW - 9}))
-        self.assertEqual(read_claude(NOW, "sub"), (40, 600))
-        self.assertEqual(read_claude(NOW), (0, None, 3.0))
+        self.assertIsNone(read_claude_spend(NOW))
         spend.unlink()
-        self.assertIsNone(read_claude(NOW, "api"))
+        self.assertIsNone(read_claude_spend(NOW))
