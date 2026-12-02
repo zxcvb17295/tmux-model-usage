@@ -84,6 +84,14 @@ class RenderTests(unittest.TestCase):
         colored = render.render_frame({"claude": (9.74, 86400, 29.22)}, color=True)
         self.assertEqual(re.sub(r"\[[0-9;]*m", "", colored), render.render_frame({"claude": (9.74, 86400, 29.22)}))
 
+    def test_claude_option_accepts_only_known_accounts(self):
+        for output, expected in (("api", "api"), ("sub\n", "sub"), ("", None), ("other", None)):
+            with self.subTest(output=output), patch.object(render.subprocess, "run") as run:
+                run.return_value.stdout = output
+                self.assertEqual(render.read_claude_option(), expected)
+        with patch.object(render.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNone(render.read_claude_option())
+
     def test_money_formats(self):
         for amount, expected in ((0, "$0.00"), (9.99, "$9.99"), (9.996, "$10.0"), (99.94, "$99.9"),
                                  (99.96, "$100"), (999.4, "$999"), (999.6, "$1.0k"), (12345, "$12k")):

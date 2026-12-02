@@ -3,6 +3,7 @@ import argparse
 import math
 import os
 import select
+import subprocess
 import sys
 import time
 
@@ -124,6 +125,22 @@ TERMINAL_SETUP = "[?1049h[?1000h"
 TERMINAL_RESET = "[?1000l[?1049l"
 
 
+# run-shell expands the format without firing an after-* hook, and only "api" or "sub"
+# ever reaches the shell.
+CLAUDE_OPTION = ("printf '%s' '#{?#{||:#{==:#{@model_usage_claude},api},#{==:#{@model_usage_claude},sub}},"
+                 "#{@model_usage_claude},}'")
+
+
+def read_claude_option():
+    try:
+        result = subprocess.run(["tmux", "run-shell", CLAUDE_OPTION], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    account = result.stdout.strip()
+    return account if account in ("api", "sub") else None
+
+
 def quiet_input():
     # Mouse reports arrive on stdin; turning echo off keeps them from being drawn.
     try:
@@ -174,7 +191,7 @@ def main():
             now = int(time.time())
             maybe_refresh_agy(now)
             usage = {
-                "claude": read_claude(now),
+                "claude": read_claude(now, read_claude_option()),
                 "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
                 "agy": read_agy_primary(now),
             }

@@ -112,7 +112,7 @@ When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriA
 │claude █░░░░░░░░░ $29.2   30d│
 ```
 
-The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. If subscription and API sessions run at the same time, the row alternates between them. Point `TMUX_MODEL_USAGE_CLAUDE_ACTIVE` at a file that contains `api` or `sub`, such as the one an account switcher writes, and the row always shows that account. A missing file or any other content falls back to the latest report. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
+The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. If subscription and API sessions run at the same time, the row alternates between them. Set [`@model_usage_claude`](#model_usage_claude) to `api` or `sub` to always show one of them. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
 
 The adapter reads these variables from the environment Claude Code gives the status-line command. With the `wsl.exe` setup above, add them to `WSLENV` so they reach WSL, for example `ANTHROPIC_BASE_URL:ANTHROPIC_AUTH_TOKEN` appended to your existing `WSLENV` value.
 
@@ -139,10 +139,56 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 
 ## Options
 
-| tmux option | Default | Description |
-| --- | --- | --- |
-| `@model_usage_key` | `N` | Key pressed after the tmux prefix. Set it globally before loading the plugin. |
-| `@model_usage_refresh` | `15` | Seconds between redraws. Set a positive integer before opening the dashboard. |
+| tmux option | Default | Values | Takes effect |
+| --- | --- | --- | --- |
+| `@model_usage_key` | `N` | Any tmux key name | When the plugin loads |
+| `@model_usage_refresh` | `15` | Positive integer, in seconds | The next time the dashboard opens |
+| `@model_usage_claude` | Unset | `api`, `sub` | On the next redraw |
+
+Put the settings in `~/.tmux.conf` before the line that loads the plugin, then reload the configuration with `tmux source-file ~/.tmux.conf`. Set them globally with `set -g`.
+
+### `@model_usage_key`
+
+The key pressed after the tmux prefix to toggle the dashboard. The binding is created when the plugin loads, so set the option before loading it.
+
+```tmux
+set -g @model_usage_key 'U'   # prefix + U
+```
+
+### `@model_usage_refresh`
+
+Seconds between redraws. A missing, zero or non-numeric value uses `15`. The interval is read when the dashboard opens, so toggle it off and on after a change.
+
+```tmux
+set -g @model_usage_refresh 30
+```
+
+### `@model_usage_claude`
+
+Chooses what the `claude` row shows:
+
+- `api`: the spend from `claude_spend.json`, for Claude Code billed through a LiteLLM proxy.
+- `sub`: the five-hour quota from `claude.json`, for a Claude subscription.
+- Unset or any other value: whichever of the two was reported last.
+
+Set it when subscription and API sessions run side by side, which otherwise makes the row alternate. The dashboard reads the option on every redraw, so a change shows within one refresh interval without reopening it.
+
+```tmux
+set -g @model_usage_claude api
+```
+
+To change it from a shell, for example in a script that switches Claude Code accounts:
+
+```sh
+tmux set -g @model_usage_claude sub   # show the subscription quota
+tmux set -gu @model_usage_claude      # go back to the latest report
+```
+
+If an account switcher keeps the current account in a file, `~/.tmux.conf` can copy the file's contents to the option when tmux starts:
+
+```tmux
+run-shell 'tmux set -g @model_usage_claude "$(cat ~/.claude-active 2>/dev/null)"'
+```
 
 ### Environment variables
 
@@ -151,7 +197,6 @@ The tmux server starts the dashboard panes. Export the variables below before st
 | Variable | Default when unset | Description |
 | --- | --- | --- |
 | `TMUX_MODEL_USAGE_CACHE_DIR` | Cache directory described above | Overrides the Claude and Antigravity cache directory. |
-| `TMUX_MODEL_USAGE_CLAUDE_ACTIVE` | Unset | File containing `api` or `sub` that picks what the `claude` row shows. |
 | `TMUX_MODEL_USAGE_AGY_BIN` | `agy` on `PATH`, then `~/.local/bin/agy` | Sets the path to the Antigravity CLI executable. |
 | `CODEX_HOME` | `~/.codex` | Codex home directory. The plugin reads its `sessions` subdirectory. |
 
