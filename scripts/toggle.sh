@@ -93,7 +93,7 @@ open_window() {
   # last-pane would fail with "no last pane" when the work pane exits.
   pane="$(tmux new-pane -dA -B none -x "$width" -y "$height" \
     -X "$((window_width - width))" -Y 0 -t "$target" -P -F '#{pane_id}' \
-    -e PYTHONIOENCODING=utf-8 python3 "$CURRENT_DIR/render.py" --refresh "$refresh")" || return 1
+    -e PYTHONIOENCODING=utf-8 python3 "$CURRENT_DIR/render.py" --refresh "$refresh" --rows "$rows")" || return 1
   if ! tmux select-pane -d -t "$pane" ';' \
     set-hook -p -t "$pane" window-pane-changed \
       "if-shell -F -t '$pane' '#{==:#{window_panes},1}' \"kill-pane -t '$pane'\" \"last-pane -Z -t '$pane'\"" ';' \
@@ -104,15 +104,15 @@ open_window() {
   fi
 }
 
-# Read the switch, refresh interval and windows in one run-shell format expansion:
+# Read the switch, refresh interval, rows and windows in one run-shell format expansion:
 # unlike show-option, list-windows, display-message and list-panes, it fires no after-* hook.
 # Formats resolve @options like show-option -A; only validated values reach the shell.
 dashboard_marks='#{P:#{?#{==:#{@model_usage},1},x,},#{?#{==:#{@model_usage},1},x,}}'
 window_row="#{window_id} #{window_width} #{window_height} #{window_linked} n$dashboard_marks\\n"
-session_row="#{?#{==:#{session_id},$session},#{?#{==:#{@model_usage_on},1},1,0} #{?#{m/r:^0*[1-9][0-9]*$,#{@model_usage_refresh}},#{@model_usage_refresh},15}\\n#{W:$window_row,$window_row},}"
+session_row="#{?#{==:#{session_id},$session},#{?#{==:#{@model_usage_on},1},1,0} #{?#{m/r:^0*[1-9][0-9]*$,#{@model_usage_refresh}},#{@model_usage_refresh},15} #{?#{m/r:^[a-z ]*$,#{@model_usage_rows}},#{@model_usage_rows},}\\n#{W:$window_row,$window_row},}"
 snapshot="$(tmux run-shell "printf '%b' '#{S:$session_row,$session_row}'")"
 {
-  read -r on refresh && [ -n "$on" ] || exit 0
+  read -r on refresh rows && [ -n "$on" ] || exit 0
   window_rows="$(cat)"
 } <<< "$snapshot"
 if [ "$mode" = --sync ]; then
@@ -122,7 +122,7 @@ elif [ "$on" = 1 ]; then
   exit
 fi
 
-size="$(python3 "$CURRENT_DIR/render.py" --size)"
+size="$(python3 "$CURRENT_DIR/render.py" --size --rows "$rows")"
 read -r width height <<< "$size"
 
 # A work pane may disappear in the same sample that first sees its dashboard.

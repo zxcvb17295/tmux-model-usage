@@ -45,7 +45,7 @@ run-shell "/path/to/tmux-model-usage/model-usage.tmux"
 
 ## Usage
 
-Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the 32-column, 6-row pane are skipped.
+Press `prefix + N` (uppercase N) to toggle the dashboard in the current session. While it is on, new windows get a pane automatically. Shared windows and windows smaller than the dashboard pane are skipped. The pane is 32 columns wide and two rows taller than the number of displayed rows (6 rows with the default four data rows).
 
 ## Data sources
 
@@ -123,7 +123,7 @@ The pane reads local JSONL logs from `~/.codex/sessions` or `$CODEX_HOME/session
 
 ### Antigravity CLI
 
-While a pane is open, the plugin runs `agy -p /quota --output-format json` in the background at most once every 60 seconds. It reads the `gemini-5h` quota under Gemini Models, converts remaining capacity to used percentage, and shares the result through `agy.json` in the cache directory. The pane reads that cache on each redraw.
+While a pane is open and the `agy` row is shown, the plugin runs `agy -p /quota --output-format json` in the background at most once every 60 seconds. It reads the `gemini-5h` quota under Gemini Models, converts remaining capacity to used percentage, and shares the result through `agy.json` in the cache directory. The pane reads that cache on each redraw.
 
 ### Cache directory
 
@@ -144,6 +144,7 @@ The default is `${XDG_CACHE_HOME:-~/.cache}/tmux-model-usage`. Set `TMUX_MODEL_U
 | --- | --- | --- | --- |
 | `@model_usage_key` | `N` | Any tmux key name | When the plugin loads |
 | `@model_usage_refresh` | `15` | Positive integer, in seconds | The next time the dashboard opens |
+| `@model_usage_rows` | `litellm claude codex agy` | Space-separated row names: `litellm`, `claude`, `codex`, `agy` | The next time the dashboard opens |
 
 Put the settings in `~/.tmux.conf` before the line that loads the plugin, then reload the configuration with `tmux source-file ~/.tmux.conf`. Set them globally with `set -g`.
 
@@ -161,6 +162,15 @@ Seconds between redraws. A missing, zero or non-numeric value uses `15`. The int
 
 ```tmux
 set -g @model_usage_refresh 30
+```
+
+### `@model_usage_rows`
+
+Space-separated row names in display order. The default is `litellm claude codex agy`; a missing or blank value uses all four rows. Unknown names are ignored, and duplicates appear only at their first position. If no valid names remain, or the value contains anything other than lowercase English letters and spaces (including uppercase letters, digits, quotes or tabs), all four default rows are used. Only displayed rows read their data sources; omitting `agy` also stops the dashboard from running `agy /quota`. The width stays at 32 columns, and the height is the number of displayed rows plus two. Toggle the dashboard off and on with `prefix + N` after a change.
+
+```tmux
+set -g @model_usage_rows 'claude codex'
+set -g @model_usage_rows 'codex litellm claude'
 ```
 
 ### Environment variables

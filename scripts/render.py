@@ -28,6 +28,11 @@ BAR_WIDTH = 10
 NAME_WIDTH = max(map(len, NAMES))
 
 
+def parse_rows(value):
+    rows = tuple(dict.fromkeys(name for name in value.split() if name in NAMES))
+    return rows or NAMES
+
+
 def progress_bar(percent):
     # Fill from the displayed (rounded) percent so "0%" never shows a block.
     percent = percent if isinstance(percent, int) else math.floor(percent + 0.5)
@@ -105,18 +110,18 @@ def colorize_line(name, percent, line):
             + gap + paint("1;" + level, pct) + (" " + paint(DIM, after) if _ else ""))
 
 
-def render_frame(usage, color=False):
+def render_frame(usage, color=False, rows=NAMES):
     border = "─" * CONTENT_WIDTH
     edge = (lambda text: paint(DIM, text)) if color else (lambda text: text)
-    rows = []
-    for name in NAMES:
+    lines = []
+    for name in rows:
         percent, seconds, *amount = usage.get(name) or (None, None)
         line = format_line(name, percent, seconds, NAME_WIDTH, *amount)
         line = f"{line:<{CONTENT_WIDTH}.{CONTENT_WIDTH}}"
         if color:
             line = colorize_line(name, percent, line)
-        rows.append(edge("│") + line + edge("│"))
-    return "\x1b[2J\x1b[H" + "\n".join([edge(f"╭{border}╮"), *rows, edge(f"╰{border}╯")])
+        lines.append(edge("│") + line + edge("│"))
+    return "\x1b[2J\x1b[H" + "\n".join([edge(f"╭{border}╮"), *lines, edge(f"╰{border}╯")])
 
 
 # The alternate screen keeps redraws out of the scrollback. Mouse reporting hands wheel and
@@ -158,12 +163,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--size", action="store_true")
     parser.add_argument("--refresh", type=int, default=15)
+    parser.add_argument("--rows", default="")
     args = parser.parse_args()
     if args.refresh <= 0:
         parser.error("--refresh must be positive")
+    rows = parse_rows(args.rows)
 
     if args.size:
-        print(CONTENT_WIDTH + 2, len(NAMES) + 2)
+        print(CONTENT_WIDTH + 2, len(rows) + 2)
         return
 
     color = not os.environ.get("NO_COLOR")
@@ -173,14 +180,18 @@ def main():
     try:
         while True:
             now = int(time.time())
-            maybe_refresh_agy(now)
-            usage = {
-                "litellm": read_claude_spend(now),
-                "claude": read_claude_primary(now),
-                "codex": read_codex_primary(None, now, files_without_primary=files_without_primary),
-                "agy": read_agy_primary(now),
-            }
-            sys.stdout.write(render_frame(usage, color=color))
+            if "agy" in rows:
+                maybe_refresh_agy(now)
+            usage = {}
+            if "litellm" in rows:
+                usage["litellm"] = read_claude_spend(now)
+            if "claude" in rows:
+                usage["claude"] = read_claude_primary(now)
+            if "codex" in rows:
+                usage["codex"] = read_codex_primary(None, now, files_without_primary=files_without_primary)
+            if "agy" in rows:
+                usage["agy"] = read_agy_primary(now)
+            sys.stdout.write(render_frame(usage, color=color, rows=rows))
             sys.stdout.flush()
             fd = wait(args.refresh, fd)
     finally:

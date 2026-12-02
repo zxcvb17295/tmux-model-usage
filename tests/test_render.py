@@ -2,7 +2,7 @@ import io
 import re
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from scripts import render
 from scripts.render import format_line, format_time, progress_bar
@@ -13,6 +13,20 @@ def strip_color(text):
 
 
 class RenderTests(unittest.TestCase):
+    def test_parse_rows(self):
+        for value, expected in (
+            ("", render.NAMES),
+            ("   ", render.NAMES),
+            ("claude codex", ("claude", "codex")),
+            ("codex litellm claude", ("codex", "litellm", "claude")),
+            ("claude foo codex", ("claude", "codex")),
+            ("codex claude codex", ("codex", "claude")),
+            ("foo bar", render.NAMES),
+            ("  claude   codex  ", ("claude", "codex")),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(render.parse_rows(value), expected)
+
     def test_bar_endpoints_and_overflow(self):
         for percent, expected in ((0, 0), (0.3, 0), (0.6, 1), (24, 3), (50, 5), (100, 10), (125, 10)):
             with self.subTest(percent=percent):
@@ -54,13 +68,81 @@ class RenderTests(unittest.TestCase):
         with patch("sys.argv", ["render.py", "--size"]), redirect_stdout(io.StringIO()) as out:
             with patch.object(render, "read_codex_primary", side_effect=AssertionError("read sessions")), \
                  patch.object(render, "read_claude_primary", side_effect=AssertionError("read cache")), \
-                 patch.object(render, "read_claude_spend", side_effect=AssertionError("read cache")):
+                 patch.object(render, "read_claude_spend", side_effect=AssertionError("read cache")), \
+                 patch.object(render, "read_agy_primary", side_effect=AssertionError("read cache")), \
+                 patch.object(render, "maybe_refresh_agy", side_effect=AssertionError("refresh quota")):
                 render.main()
         self.assertEqual(out.getvalue(), "32 6\n")
         rows = render.render_frame({"codex": (100, 17940)}).split("\x1b[H", 1)[1].splitlines()
         self.assertEqual(len(rows), 6)
         self.assertTrue(all(len(row) == 32 for row in rows))
         self.assertEqual(rows[3], "│codex   ██████████  100% 4h59m│")
+
+    def test_size_with_selected_rows_does_not_read_data(self):
+        for value, expected in (("claude codex", "32 4\n"),
+                                ("codex litellm claude", "32 5\n"),
+                                ("claude", "32 3\n"),
+                                ("foo bar", "32 6\n"), ("", "32 6\n")):
+            with self.subTest(value=value), \
+                 patch("sys.argv", ["render.py", "--size", "--rows", value]), \
+                 redirect_stdout(io.StringIO()) as out, \
+                 patch.multiple(render, read_claude_spend=DEFAULT, read_claude_primary=DEFAULT,
+                                read_codex_primary=DEFAULT, read_agy_primary=DEFAULT,
+                                maybe_refresh_agy=DEFAULT) as sources:
+                render.main()
+                self.assertEqual(out.getvalue(), expected)
+                for source in sources.values():
+                    source.assert_not_called()
+
+    def test_selected_rows_keep_order_and_match_size(self):
+        usage = {"litellm": (20, 86400, 60.0), "claude": (23.5, 4320),
+                 "codex": (70, 13200), "agy": (90, None)}
+        for value in ("claude codex", "codex litellm claude", "agy", "foo bar"):
+            with self.subTest(value=value), \
+                 patch("sys.argv", ["render.py", "--size", "--rows", value]), \
+                 redirect_stdout(io.StringIO()) as out:
+                render.main()
+                width, height = map(int, out.getvalue().split())
+                selected = render.parse_rows(value)
+                for color in (False, True):
+                    frame = strip_color(render.render_frame(usage, color=color, rows=selected))
+                    lines = frame.split("\x1b[H", 1)[1].splitlines()
+                    self.assertEqual(height, len(selected) + 2)
+                    self.assertEqual(len(lines), height)
+                    self.assertTrue(all(len(line) == width for line in lines))
+                    self.assertEqual(tuple(line[1:].split()[0] for line in lines[1:-1]), selected)
+
+    def test_main_reads_only_selected_sources(self):
+        readers = {"litellm": "read_claude_spend", "claude": "read_claude_primary",
+                   "codex": "read_codex_primary", "agy": "read_agy_primary"}
+        for value in ("claude codex", "claude", "litellm", "codex", "agy", ""):
+            with self.subTest(value=value), \
+                 patch("sys.argv", ["render.py", "--rows", value]), \
+                 redirect_stdout(io.StringIO()) as out, \
+                 patch.object(render, "quiet_input", return_value=(None, None)), \
+                 patch.object(render.time, "time", return_value=1000), \
+                 patch.object(render, "wait", side_effect=RuntimeError("stop redraw")) as wait, \
+                 patch.multiple(render, read_claude_spend=DEFAULT, read_claude_primary=DEFAULT,
+                                read_codex_primary=DEFAULT, read_agy_primary=DEFAULT,
+                                maybe_refresh_agy=DEFAULT) as sources:
+                for source in sources.values():
+                    source.return_value = None
+                with self.assertRaisesRegex(RuntimeError, "stop redraw"):
+                    render.main()
+                selected = render.parse_rows(value)
+                for name, reader in readers.items():
+                    if name not in selected:
+                        sources[reader].assert_not_called()
+                    elif name == "codex":
+                        sources[reader].assert_called_once_with(None, 1000, files_without_primary=set())
+                    else:
+                        sources[reader].assert_called_once_with(1000)
+                if "agy" in selected:
+                    sources["maybe_refresh_agy"].assert_called_once_with(1000)
+                else:
+                    sources["maybe_refresh_agy"].assert_not_called()
+                wait.assert_called_once_with(15, None)
+                self.assertIn(render.render_frame({}, rows=selected), strip_color(out.getvalue()))
 
     def test_long_lines_are_truncated_to_box_width(self):
         row = render.render_frame({"codex": (12500, 17940)}).splitlines()[3]
