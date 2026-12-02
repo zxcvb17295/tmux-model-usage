@@ -166,11 +166,12 @@ set -g @model_usage_refresh 30
 
 ### `@model_usage_rows`
 
-Space-separated row names in display order. The default is `litellm claude codex agy`; a missing or blank value uses all four rows. Unknown names are ignored, and duplicates appear only at their first position. If no valid names remain, or the value contains anything other than lowercase English letters and spaces (including uppercase letters, digits, quotes or tabs), all four default rows are used. Only displayed rows read their data sources; omitting `agy` also stops the dashboard from running `agy /quota`. The width stays at 32 columns, and the height is the number of displayed rows plus two. Toggle the dashboard off and on with `prefix + N` after a change.
+Space-separated row names in display order. A value is required when setting the option; quote it because it contains spaces. The default is `litellm claude codex agy`; an unset or blank option uses all four rows. Unset the option to return to the default four rows. Unknown names are ignored, and duplicates appear only at their first position. If no valid names remain, or the value contains anything other than lowercase English letters and spaces (including uppercase letters, digits, quotes or tabs), all four default rows are used. Only displayed rows read their data sources; omitting `agy` also stops the dashboard from running `agy /quota`. The width stays at 32 columns, and the height is the number of displayed rows plus two. Toggle the dashboard off and on with `prefix + N` after a change.
 
 ```tmux
 set -g @model_usage_rows 'claude codex'
 set -g @model_usage_rows 'codex litellm claude'
+set -gu @model_usage_rows   # back to the default four rows
 ```
 
 ### Environment variables
