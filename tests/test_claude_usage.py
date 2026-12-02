@@ -252,3 +252,23 @@ class ClaudeSpendTests(unittest.TestCase):
         quota.unlink()
         spend.write_text("{broken")
         self.assertIsNone(read_claude(NOW))
+
+    def test_active_account_file_picks_the_billing_mode(self):
+        quota = self.dir / "claude.json"
+        spend = self.dir / "claude_spend.json"
+        active = self.dir / "claude-active"
+        quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW + 9}))
+        spend.write_text(json.dumps({"spend": 3.0, "max_budget": None, "resets_at": None, "updated_at": NOW}))
+        with patch.dict(os.environ, {"TMUX_MODEL_USAGE_CLAUDE_ACTIVE": str(active)}):
+            active.write_text("api\n")
+            self.assertEqual(read_claude(NOW), (0, None, 3.0))
+            quota.write_text(json.dumps({"used_percentage": 40, "resets_at": NOW + 600, "updated_at": NOW - 9}))
+            active.write_text("sub")
+            self.assertEqual(read_claude(NOW), (40, 600))
+            active.write_text("other")
+            self.assertEqual(read_claude(NOW), (0, None, 3.0))
+            active.unlink()
+            self.assertEqual(read_claude(NOW), (0, None, 3.0))
+            active.write_text("api")
+            spend.unlink()
+            self.assertIsNone(read_claude(NOW))

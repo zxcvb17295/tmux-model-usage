@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 if __package__:
@@ -45,8 +46,26 @@ def read_claude_spend(now, cache_path=None):
     return percent, resets_at - now if resets_at and resets_at > now else None, amount
 
 
+def claude_active_account():
+    # A file naming the account new sessions use, "api" or "sub" (for example the one an
+    # account switcher writes). Sessions of both kinds can run at once, so it settles the row.
+    path = os.environ.get("TMUX_MODEL_USAGE_CLAUDE_ACTIVE")
+    if not path:
+        return None
+    try:
+        account = Path(path).expanduser().read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+    return account if account in ("api", "sub") else None
+
+
 def read_claude(now):
-    # Whichever billing mode reported last wins: the subscription quota or the API spend.
+    account = claude_active_account()
+    if account == "api":
+        return read_claude_spend(now)
+    if account == "sub":
+        return read_claude_primary(now)
+    # Otherwise whichever billing mode reported last wins: the subscription quota or the API spend.
     quota, spend = _read_json(claude_cache_path()), _read_json(claude_spend_path())
     updated = [data.get("updated_at") if data and is_number(data.get("updated_at")) else 0
                for data in (quota, spend)]

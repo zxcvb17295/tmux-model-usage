@@ -112,7 +112,7 @@ When Claude Code is billed per use through a [LiteLLM](https://github.com/BerriA
 │claude █░░░░░░░░░ $29.2   30d│
 ```
 
-The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
+The row shows whichever billing mode reported last, so switching back to a subscription shows the five-hour quota again. If subscription and API sessions run at the same time, the row alternates between them. Point `TMUX_MODEL_USAGE_CLAUDE_ACTIVE` at a file that contains `api` or `sub`, such as the one an account switcher writes, and the row always shows that account. A missing file or any other content falls back to the latest report. Without `ANTHROPIC_BASE_URL`, the adapter makes no query.
 
 The adapter reads these variables from the environment Claude Code gives the status-line command. With the `wsl.exe` setup above, add them to `WSLENV` so they reach WSL, for example `ANTHROPIC_BASE_URL:ANTHROPIC_AUTH_TOKEN` appended to your existing `WSLENV` value.
 
@@ -151,6 +151,7 @@ The tmux server starts the dashboard panes. Export the variables below before st
 | Variable | Default when unset | Description |
 | --- | --- | --- |
 | `TMUX_MODEL_USAGE_CACHE_DIR` | Cache directory described above | Overrides the Claude and Antigravity cache directory. |
+| `TMUX_MODEL_USAGE_CLAUDE_ACTIVE` | Unset | File containing `api` or `sub` that picks what the `claude` row shows. |
 | `TMUX_MODEL_USAGE_AGY_BIN` | `agy` on `PATH`, then `~/.local/bin/agy` | Sets the path to the Antigravity CLI executable. |
 | `CODEX_HOME` | `~/.codex` | Codex home directory. The plugin reads its `sessions` subdirectory. |
 
